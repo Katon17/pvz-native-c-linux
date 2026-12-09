@@ -1,0 +1,136 @@
+pvz-native — NOTICE dan pernyataan legal
+=========================================
+English summary at the bottom.
+
+1. PAKET INI TIDAK MENGANDUNG ASET GAME
+---------------------------------------
+Paket pvz-native (termasuk file .deb, tarball, AppImage, dan arsip rilis
+lainnya) TIDAK berisi satu byte pun aset Plants vs. Zombies:
+
+  - tidak ada main.pak
+  - tidak ada folder properties/ atau LawnStrings.txt
+  - tidak ada gambar, suara, musik, font, atau video dari game
+  - tidak ada kode game hasil dekompilasi milik EA/PopCap
+
+Yang dibundel hanyalah:
+  a) launcher dan pengelola aset (lisensi GPL-3.0-or-later), dan
+  b) binary engine PvZ-Portable (lisensi LGPL-3.0-or-later), yaitu
+     reimplementasi open source independen, bukan salinan kode game asli.
+
+2. KEWAJIBAN PENGGUNA
+---------------------
+Untuk menjalankan game, kamu harus menyediakan aset dari salinan
+Plants vs. Zombies yang kamu miliki secara sah, misalnya:
+
+  - Steam: "Plants vs. Zombies: Game of the Year" (app 3590)
+  - EA App / situs resmi EA
+  - CD/DVD original rilis PopCap (disarankan versi 1.2.0.1073)
+
+Launcher hanya menyalin file dari penyimpanan lokalmu ke direktori data
+milikmu sendiri (~/.local/share/pvz-native/). Tidak ada file yang diunggah,
+dikirim, atau dibagikan ke pihak mana pun oleh perangkat lunak ini.
+
+Proyek ini tidak menyediakan, menautkan, atau mendukung sumber unduhan
+ilegal. Permintaan bantuan untuk mendapatkan aset secara tidak sah akan
+ditolak.
+
+3. MEREK DAGANG
+---------------
+"Plants vs. Zombies", "PopCap", dan "Electronic Arts" adalah merek dagang
+atau merek terdaftar milik Electronic Arts Inc. Proyek ini tidak resmi,
+non-komersial, dan TIDAK berafiliasi dengan, disponsori oleh, atau
+didukung oleh Electronic Arts Inc. maupun PopCap Games.
+
+3c. IKON APLIKASI
+-----------------
+Ikon aplikasi (icons/) menggabungkan dua karya pihak lain:
+
+  a) Gambar zombi dari Plants vs. Zombies, hak cipta Electronic Arts Inc.
+     Dipakai sebagai ikon launcher untuk proyek kompatibilitas tidak resmi
+     ini — sama seperti praktik umum proyek emulator/port. Ikon BUKAN bagian
+     dari aset game yang didistribusikan untuk dimainkan, dan tidak memberi
+     hak apa pun atas karya tersebut.
+  b) Tux, maskot Linux, oleh Larry Ewing (1996), lisensi CC-BY-SA 3.0,
+     sebagai penanda bahwa ini port native Linux.
+
+Kalau kamu fork proyek ini dan mengganti filenya, ganti juga ikon zombinya
+dengan gambar milikmu sendiri. Kredit pembuat proyek (Katon Bagaskoro) wajib
+dipertahankan sesuai GPL-3.0.
+
+3d. BANTUAN MODEL AI
+--------------------
+Proyek ini dibangun dengan bantuan besar dari model AI, di bawah arahan dan
+pengujian manusia. Daftar lengkapnya ada di AUTHORS/ai-assistance.md /
+ai-assistance.id.md, dan itu bagian dari catatan asal-usul kode ini.
+
+  - Hak cipta proyek tetap pada Katon Bagaskoro. Bantuan AI tidak mengubah
+    lisensi maupun ketentuan GPL-3.0-or-later.
+  - Tidak ada aset game, dan tidak ada kode proprietari, yang diberikan ke
+    model mana pun. Pengembangan memakai data uji sintetis (lihat tests/).
+  - Model bukan pemegang hak cipta atas kode ini dan tidak bisa dimintai
+    pertanggungjawaban atasnya.
+
+Kalau kamu memakai ulang kode ini, pertahankan AUTHORS/ai-assistance.md
+sebagaimana kamu mempertahankan LICENSE dan NOTICE.
+
+3b. TANGKAPAN LAYAR DALAM DOKUMENTASI
+-------------------------------------
+Folder docs/screenshots/ memuat tangkapan layar faktual dari perangkat lunak
+yang sedang berjalan. Gambar tersebut menampilkan karya seni Plants vs.
+Zombies yang hak ciptanya milik Electronic Arts Inc.
+
+  - Disertakan HANYA untuk dokumentasi dan peninjauan (fair use / fair dealing).
+  - BUKAN bagian dari paket .deb maupun tarball rilis.
+  - TIDAK dilisensikan di bawah GPL-3.0.
+  - BUKAN penawaran untuk mendistribusikan aset game dalam bentuk apa pun.
+
+Tujuan folder itu satu: menunjukkan bahwa launcher ini benar-benar berjalan di
+Linux tanpa Wine atau emulator. Tidak ada berkas aset game yang disertakan.
+
+4. STATUS PROYEK
+----------------
+Proyek ini adalah alat kompatibilitas dan pelestarian (preservation) untuk
+pengguna Linux yang sudah memiliki game-nya. Proyek ini tidak mengklaim
+hak apa pun atas karya berhak cipta milik EA.
+
+Engine PvZ-Portable menyatakan dirinya sebagai reimplementasi manual yang
+ditulis ulang dari riset komunitas, bukan hasil reverse engineering biner
+milik EA. Klaim tersebut adalah klaim pihak upstream; lihat
+https://github.com/wszqkzqk/PvZ-Portable untuk detail dan lisensinya.
+
+5. LISENSI KOMPONEN
+-------------------
+Hak cipta atas launcher, wizard, dan skrip packaging:
+  (C) 2026 Katon Bagaskoro <cimong2356@gmail.com>
+Dirilis di bawah GNU GPL versi 3 atau lebih baru (GPL-3.0-or-later).
+
+  launcher, wizard, packaging   : GPL-3.0-or-later
+  engine PvZ-Portable (bundled) : LGPL-3.0-or-later
+  SDL3, SDL3_mixer              : zlib license
+  libopenmpt                    : BSD-3-Clause
+  libpng, libjpeg-turbo, zlib   : masing-masing lisensi open source
+
+Teks lisensi lengkap ada di:
+  /usr/share/doc/pvz-native/copyright
+  /usr/share/common-licenses/GPL-3
+  /usr/share/common-licenses/LGPL-3
+
+6. TANPA JAMINAN
+----------------
+Perangkat lunak ini disediakan "sebagaimana adanya", tanpa jaminan apa pun,
+termasuk jaminan kelayakan untuk tujuan tertentu. Pengguna menanggung
+seluruh risiko penggunaan.
+
+
+--------------------------------------------------------------------------------
+ENGLISH SUMMARY
+--------------------------------------------------------------------------------
+This package contains NO game assets. You must own Plants vs. Zombies
+(Steam app 3590, EA App, or original PopCap CD) to use it. The launcher only
+copies files from your own storage into your own home directory and never
+uploads anything. The bundled engine is PvZ-Portable, an independent open
+source reimplementation (LGPL-3.0-or-later), not EA code.
+
+Plants vs. Zombies is a trademark of Electronic Arts Inc. This is an
+unofficial, non-commercial project, not affiliated with or endorsed by EA or
+PopCap. Provided without warranty of any kind.

@@ -1,0 +1,33 @@
+# Keluaran build
+release/
+*.deb
+build/
+dist/
+
+# Biner engine: dibangun, tidak di-commit.
+# Cara membangunnya: docs/BUILDING.md bagian 3.
+lib/pvz-native/engine/pvz-portable
+
+# Objek & biner launcher
+src/*.o
+src/pvz-native
+
+# Python (hanya dipakai menggerakkan test)
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Artefak uji lokal
+*.iso
+*.zip
+!tests/fixtures/**
+
+# Instruksi dorong ke GitHub (lokal saja, bukan bagian proyek)
+PUSH.md

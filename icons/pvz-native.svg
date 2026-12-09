@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Ikon pvz-native. Raster di dalam SVG supaya satu berkas berlaku untuk
+     semua ukuran tanpa perlu renderer gradient. Sumber: icons/source-zombie.png
+     (© Electronic Arts) + Tux (Larry Ewing, CC-BY-SA 3.0). Lihat NOTICE 3c. -->
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 512 512" width="512" height="512"
+     role="img" aria-label="Plants vs. Zombies native Linux">
+  <image width="512" height="512" xlink:href="pvz-native-512.png"/>
+</svg>

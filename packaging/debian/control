@@ -1,0 +1,25 @@
+Package: pvz-native
+Version: @VERSION@
+Section: games
+Priority: optional
+Architecture: amd64
+Maintainer: Katon Bagaskoro <cimong2356@gmail.com>
+Installed-Size: @INSTALLED_SIZE@
+Depends: libc6 (>= 2.34), libgtk-3-0 | libgtk-3-0t64, zlib1g, cabextract,
+         libsdl2-2.0-0, libpng16-16 | libpng16-16t64, libopenmpt0
+Recommends: libgl1-mesa-dri, zenity
+Suggests: vulkan-tools, gamemode
+Homepage: https://github.com/Katon17/pvz-native-linux
+Description: Native Linux port of Plants vs. Zombies (Game of the Year)
+ Launcher and asset manager (written in C, no Python runtime) for a native,
+ plugin-free Linux build of
+ Plants vs. Zombies: Game of the Year Edition, powered by the open source
+ PvZ-Portable engine (SDL2 + OpenGL ES 2.0).
+ .
+ This package ships the engine and the launcher only. It does not contain
+ game assets. You must supply main.pak and the properties/ folder from a
+ copy of the game you own (Steam, EA App, or the original PopCap CD/ISO).
+ The first-run wizard extracts those files from your ISO, ZIP, game folder,
+ or directly from the official Plants vs. Zombies installer (.exe).
+ .
+ Requires OpenGL ES 2.0 or OpenGL 2.1 capable graphics drivers.
