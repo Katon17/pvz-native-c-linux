@@ -162,20 +162,46 @@ if [ "$HAVE_GH" -eq 1 ] && [ "$GH_AUTHED" -eq 1 ]; then
             read -r JAWAB || JAWAB="n"
             if [ "${JAWAB,,}" = "y" ]; then
                 log "Membuat repo ${GITHUB_USER}/${REPO_NAME}"
-                gh repo create "${GITHUB_USER}/${REPO_NAME}" --public \
-                    --description "Native Linux launcher for Plants vs. Zombies GOTY — pure C, no Wine, no emulator, no game assets." \
-                    --source "$ROOT" --remote origin --push
-                REPO_EXISTS=1
-                PUSHED_BY_CREATE=1
+                # JANGAN pakai --source/--remote/--push di sini.
+                # `origin` sudah kita buat sendiri di langkah sebelumnya, jadi
+                # `--remote origin` membuat gh gagal dengan
+                #   X Unable to add remote "origin"
+                # (bug 0.9.0 — repo terbentuk tapi tidak ada commit yang naik).
+                # Cukup buat repo kosongnya; dorongan tetap dilakukan di bawah.
+                if [ "$DRY_RUN" -eq 1 ]; then
+                    printf '   %s gh repo create %s --public\n' \
+                        "$(c '2' '[dry-run]')" "${GITHUB_USER}/${REPO_NAME}"
+                else
+                    if gh repo create "${GITHUB_USER}/${REPO_NAME}" --public \
+                        --description "Native Linux launcher for Plants vs. Zombies GOTY — pure C, no Wine, no emulator, no game assets." >/dev/null
+                    then
+                        step "repo dibuat — dorongan dilakukan di langkah berikutnya"
+                        REPO_EXISTS=1
+                    else
+                        # Gagal bisa berarti "sudah dibuat orang lain / sudah ada";
+                        # periksa ulang daripada menebak.
+                        if gh repo view "${GITHUB_USER}/${REPO_NAME}" >/dev/null 2>&1; then
+                            step "repo ternyata sudah ada — lanjut"
+                            REPO_EXISTS=1
+                        else
+                            die "gagal membuat repo ${GITHUB_USER}/${REPO_NAME}.
+
+Kemungkinan penyebab:
+  - nama itu sudah dipakai akun lain
+  - token gh tidak punya scope 'repo'
+    perbaiki dengan: gh auth refresh -s repo
+  - organisasi memblokir pembuatan repo
+
+Buat manual di https://github.com/new (kosong, tanpa README), lalu ulangi."
+                        fi
+                    fi
+                fi
             fi
         fi
     fi
 fi
 
 # ---------------------------------------------------------------- push
-if [ "${PUSHED_BY_CREATE:-0}" -eq 1 ]; then
-    log "Repo sudah didorong oleh gh repo create"
-else
     log "Mendorong ${BRANCH} ke origin"
     if [ "$DRY_RUN" -eq 1 ]; then
         run git push -u origin "$BRANCH"
@@ -195,7 +221,6 @@ Kemungkinan penyebab:
 EOF
         exit 1
     fi
-fi
 
 # ---------------------------------------------------------------- tag
 log "Menandai rilis ${TAG}"
