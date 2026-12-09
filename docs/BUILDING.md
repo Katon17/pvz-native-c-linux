@@ -172,9 +172,9 @@ strip -o /tmp/pvz-portable build/pvz-portable
 There are two routes. **Route A** is what the official release uses; **route B**
 only applies if you deliberately changed engine code.
 
-#### Route A — build it yourself (this is what releases use since 0.9.1)
+#### Route A — build it yourself (this is what releases use since 0.9.2)
 
-Since 0.9.1 the shipped engine is **not** the stock upstream artifact: the patch
+Since 0.9.2 the shipped engine is **not** the stock upstream artifact: the patch
 adds real code (About panel, Fill Screen toggle, Cheats panel). Build it with
 §3.1–3.6 above, then:
 
@@ -276,11 +276,11 @@ the tests. Safe to run on public CI.
 ### Releasing a new version
 
 ```bash
-echo "0.9.1" > VERSION
+echo "0.9.2" > VERSION
 # update CHANGELOG.md
 git add -A
-git commit -m "chore: release 0.9.1"
-git tag -a v0.9.1 -m "pvz-native 0.9.1"
+git commit -m "chore: release 0.9.2"
+git tag -a v0.9.2 -m "pvz-native 0.9.2"
 git push origin main --follow-tags
 ```
 

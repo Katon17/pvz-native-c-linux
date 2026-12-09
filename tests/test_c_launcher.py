@@ -3,7 +3,12 @@
 # tiruan yang mencatat argumen, lalu uji deteksi kegagalan OpenGL.
 import hashlib, os, shutil, stat, struct, subprocess, sys, tempfile, zipfile
 
-BIN = "/home/user/pvz-native-linux/src/pvz-native"
+# Lokasi biner launcher: relatif terhadap berkas ini, BUKAN path absolut
+# mesin pengembang. Versi pertama memakai /home/user/pvz-native-linux/... dan
+# membuat test gagal di runner CI dengan FileNotFoundError (bug 0.9.1).
+# Bisa ditimpa lewat PVZ_BIN kalau binernya ada di tempat lain.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN = os.environ.get("PVZ_BIN", os.path.join(ROOT, "src", "pvz-native"))
 WORK = tempfile.mkdtemp(prefix="pvze2e-")
 
 REQUIRED = [

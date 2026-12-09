@@ -34,6 +34,17 @@ jobs:
           PVZ_NATIVE_NO_GUI: "1"
         run: python3 tests/test_c_launcher.py
 
+      - name: Test juga jalan dari luar direktori repo
+        env:
+          PVZ_NATIVE_NO_GUI: "1"
+        run: |
+          # Bug 0.9.1: kedua skrip test memakai path absolut mesin pengembang,
+          # jadi lolos lokal tapi FileNotFoundError di runner. Menjalankannya
+          # dari /tmp memastikan semua path bersifat relatif terhadap berkas.
+          cd /tmp
+          python3 "$GITHUB_WORKSPACE/tests/test_c_parsers.py"
+          python3 "$GITHUB_WORKSPACE/tests/test_c_launcher.py"
+
       - name: Shell syntax
         run: |
           bash -n build-deb.sh
@@ -49,6 +60,13 @@ jobs:
           if grep -rniE 'python3|python -m|\.py[[:space:]"]' \
                src/ --include='*.c' --include='*.h' ; then
             echo "::error::src/ masih menyebut Python — launcher harus C murni."
+            exit 1
+          fi
+          # Tidak boleh ada path absolut mesin pengembang di berkas yang
+          # ikut ter-commit — itu membuat test lolos lokal tapi gagal di CI.
+          if git grep -nE '/home/[a-z]+/' -- ':!CHANGELOG.md' ':!docs/' \
+                ':!tests/*' 2>/dev/null | grep -v 'mesin pengembang'; then
+            echo "::error::ada path absolut /home/... di repo — pakai path relatif."
             exit 1
           fi
           # Tidak boleh ada aset game ikut ter-commit.

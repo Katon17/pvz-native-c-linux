@@ -283,11 +283,11 @@ Aman dijalankan di CI publik.
 ### Merilis versi baru
 
 ```bash
-echo "0.9.1" > VERSION
+echo "0.9.2" > VERSION
 # perbarui CHANGELOG.md
 git add -A
-git commit -m "chore: rilis 0.9.1"
-git tag -a v0.9.1 -m "pvz-native 0.9.1"
+git commit -m "chore: rilis 0.9.2"
+git tag -a v0.9.2 -m "pvz-native 0.9.2"
 git push origin main --follow-tags
 ```
 

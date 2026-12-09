@@ -113,12 +113,12 @@ load. Nothing else.
 22.3 (Ubuntu 24.04 base) and Debian 13. Full numbers in
 [docs/SPECIFICATIONS.md](docs/SPECIFICATIONS.md).
 
-1. Download `pvz-native_0.9.1_amd64.deb` from
+1. Download `pvz-native_0.9.2_amd64.deb` from
    [Releases](https://github.com/Katon17/pvz-native-linux-c/releases).
 2. Install it:
 
    ```bash
-   sudo apt install ./pvz-native_0.9.1_amd64.deb
+   sudo apt install ./pvz-native_0.9.2_amd64.deb
    ```
 
    `apt` pulls the dependencies in. There is no `libjpeg` dependency: the engine
@@ -133,7 +133,7 @@ load. Nothing else.
 Verify a download before installing:
 
 ```bash
-sha256sum -c pvz-native_0.9.1_amd64.deb.sha256
+sha256sum -c pvz-native_0.9.2_amd64.deb.sha256
 ```
 
 ### Where things live

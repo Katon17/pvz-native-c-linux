@@ -3,6 +3,31 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/),
 versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.9.2] — 2026-11-14
+
+### Diperbaiki — test gagal di CI karena path absolut
+```
+FileNotFoundError: [Errno 2] No such file or directory:
+    '/home/user/pvz-native-linux/src/pvz-native'
+```
+
+Kedua skrip test memakai path absolut mesin pengembang untuk menunjuk biner
+launcher. Di mesin itu path-nya ada, jadi test selalu lulus; di runner GitHub
+tidak ada, jadi langsung gagal sebelum menguji apa pun.
+
+Sekarang `BIN` dihitung dari lokasi berkas test itu sendiri:
+`<repo>/src/pvz-native`, dan bisa ditimpa lewat `PVZ_BIN`. Diuji dari root repo
+maupun dari `/tmp` — keduanya lulus.
+
+### Ditambahkan — pencegahan
+- Langkah CI baru: kedua skrip test dijalankan **juga dari `/tmp`**, sehingga
+  path yang salah ketahuan langsung.
+- Pemeriksaan hygiene diperluas: menolak path absolut `/home/<nama>/` yang ikut
+  ter-commit (kecuali di CHANGELOG/docs yang memang mencatat bug ini).
+
+### Catatan
+Launcher dan engine tidak berubah. Rilis ini hanya menyentuh test dan workflow.
+
 ## [0.9.1] — 2026-11-14
 
 ### Diperbaiki — CI merah setelah repo terbit
