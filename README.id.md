@@ -112,12 +112,12 @@ gagal dimuat. Tidak ada yang lain.
 (basis Ubuntu 24.04) dan Debian 13. Angka lengkapnya di
 [docs/SPECIFICATIONS.id.md](docs/SPECIFICATIONS.id.md).
 
-1. Unduh `pvz-native_0.9.0_amd64.deb` dari
+1. Unduh `pvz-native_0.9.1_amd64.deb` dari
    [Releases](https://github.com/Katon17/pvz-native-linux-c/releases).
 2. Pasang:
 
    ```bash
-   sudo apt install ./pvz-native_0.9.0_amd64.deb
+   sudo apt install ./pvz-native_0.9.1_amd64.deb
    ```
 
    `apt` menarik dependensinya. Tidak ada dependensi `libjpeg`: engine menautkan
@@ -131,7 +131,7 @@ gagal dimuat. Tidak ada yang lain.
 Verifikasi unduhan sebelum memasang:
 
 ```bash
-sha256sum -c pvz-native_0.9.0_amd64.deb.sha256
+sha256sum -c pvz-native_0.9.1_amd64.deb.sha256
 ```
 
 ### Lokasi berkas

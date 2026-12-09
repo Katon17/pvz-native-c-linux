@@ -3,6 +3,39 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/),
 versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.9.1] — 2026-11-14
+
+### Diperbaiki — CI merah setelah repo terbit
+Tiga bug, semuanya di otomasi, bukan di launcher.
+
+1. **`attribution` gagal: `syntax error near unexpected token 'if'`.**
+   Langkah "Cek header hak cipta" menulis `for f in build-deb.sh;` tanpa `do`.
+   Daftarnya juga diperluas ke `scripts/release.sh` dan `push-to-github.sh`
+   supaya skrip baru tidak lolos tanpa header.
+
+2. **`build` gagal: pemeriksaan "no Python" menangkap `#include "pvznative.h"`.**
+   Polanya `pvznative\.` — maksudnya menangkap `pvznative.py`, tapi ikut cocok
+   dengan header C-nya sendiri. Diganti pola spesifik (`python3`, `python -m`,
+   `.py`), dan diuji dua arah: menangkap pelanggaran sungguhan, lolos saat bersih.
+
+3. **`build` gagal: paket dibangun dari engine upstream yang TIDAK ber-patch.**
+   `build-deb.sh --fetch-engine` mengunduh biner rilis upstream apa adanya.
+   Biner itu tidak memuat panel Tentang maupun Cheats — persis kegagalan yang
+   dilaporkan pengguna di 0.8.0. Checksum yang dipin juga milik build sendiri,
+   jadi langkahnya gagal; tapi kalau checksum dilonggarkan, CI akan menerbitkan
+   build tanpa fitur. Sekarang CI membangun engine sendiri dari upstream 0.2.7
+   + `patches/widescreen.patch` dengan `-DJPEG_LIBRARY=.../libjpeg.a`, lalu
+   memverifikasi bahwa string `Tentang / About`, `Cheats`, `Sun tak terbatas`,
+   dan `Fill Screen (16:9)` benar-benar ada di binernya.
+
+### Catatan
+Build engine di CI terbukti reproducible: hasilnya identik byte-per-byte dengan
+engine 0.9.0 (`edbef35b…`). Launcher dan engine tidak berubah pada rilis ini;
+hanya workflow dan dokumentasi.
+
+Belum diuji pada runner GitHub yang sebenarnya — seluruh langkah dijalankan
+lokal dengan `bash -c` memakai skrip yang sama dari berkas workflow.
+
 ## [0.9.0] — 2026-11-14
 
 ### Repo baru, khusus launcher C

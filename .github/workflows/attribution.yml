@@ -44,7 +44,9 @@ jobs:
         run: |
           set -euo pipefail
           gagal=0
-          for f in build-deb.sh;
+          # Daftar skrip yang wajib punya header hak cipta. Tambahkan di sini
+          # kalau ada skrip baru — bukan di file terpisah, supaya tidak lupa.
+          for f in build-deb.sh scripts/release.sh push-to-github.sh; do
             if ! grep -q "Copyright (C) 2026 Katon Bagaskoro" "$f"; then
               echo "::error file=$f::header hak cipta hilang"
               gagal=1

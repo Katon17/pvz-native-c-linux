@@ -15,7 +15,7 @@
 #include <stdio.h>
 
 #define PVZ_APP_NAME "pvz-native"
-#define PVZ_VERSION   "0.9.0"
+#define PVZ_VERSION   "0.9.1"
 
 #define PVZ_ENGINE_DEFAULT "/usr/lib/" PVZ_APP_NAME "/engine/pvz-portable"
 
