@@ -128,6 +128,22 @@ gagal dimuat. Tidak ada yang lain.
 4. Mau menghapus? `sudo apt remove pvz-native`. Asetmu di
    `~/.local/share/pvz-native` tidak dihapus.
 
+### Arch Linux / distro non-Debian — AppImage
+
+Paket `.deb` hanya untuk Debian/Ubuntu/Mint. Di Arch/CachyOS (dan distro lain)
+bisa memakai AppImage: launcher, engine, dan GTK3 dalam satu berkas. Engine di
+dalamnya harus sudah ber-patch agar widescreen dan panel Cheats muncul.
+
+```bash
+chmod +x pvz-native-0.9.2-x86_64.AppImage
+./pvz-native-0.9.2-x86_64.AppImage
+```
+
+Belum ada AppImage-nya? Buat sendiri — di Arch cukup
+`sudo pacman -S --needed base-devel gtk3 zlib patchelf`, lalu
+`./build-appimage.sh` (panduan: [docs/BUILDING.id.md](docs/BUILDING.id.md)
+bagian 8).
+
 Verifikasi unduhan sebelum memasang:
 
 ```bash
@@ -223,6 +239,9 @@ strip -o /path/ke/pvz-native-linux-c/lib/pvz-native/engine/pvz-portable \
 # 3. paket
 cd /path/ke/pvz-native-linux-c
 ./build-deb.sh                     # -> release/pvz-native_<versi>_amd64.deb
+
+# Alternatif untuk Arch/distro non-Debian: satu berkas AppImage
+./build-appimage.sh                # -> release/pvz-native-<versi>-x86_64.AppImage
 ```
 
 `-DJPEG_LIBRARY=<path ke libjpeg.a>` adalah satu-satunya cara yang bekerja;
