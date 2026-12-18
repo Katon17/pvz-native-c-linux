@@ -306,3 +306,72 @@ Tag memicu CI membangun dan menerbitkan rilis otomatis.
 | `ENGINE_SHA256 mismatch` | Biner beda dari yang dipin | Pakai jalur A (§3.7), atau build ulang lalu perbarui checksum (§3.7 jalur B) |
 | `gtk/gtk.h` tidak ditemukan | header GTK3 belum ada | `sudo apt install libgtk-3-dev` |
 | `cmake --build` sukses tapi perilaku beda | Biner lama masih terpasang | `strip -o` ulang, ganti file, cek `sha256sum` |
+
+---
+
+## 8. Arch Linux / CachyOS dan AppImage
+
+Launcher C ini tidak memakai apa pun yang khusus Debian. Di Arch cukup:
+
+```bash
+sudo pacman -S --needed base-devel gtk3 zlib
+make -C src CFLAGS="-O2 -Werror"
+./src/pvz-native --doctor
+```
+
+Engine untuk AppImage harus **sudah memuat `patches/widescreen.patch`**. Skrip
+menolak engine upstream polos karena tidak punya panel Tentang/Cheats. Kalau
+belum punya biner ber-patch, bangun engine sesuai §3 (patch diterapkan di
+§3.2), lalu tunjuk dengan `--engine /path/ke/pvz-portable`. Biner engine tidak
+di-commit (lihat `.gitignore`).
+
+Jalur AppImage ini terpisah dari `build-deb.sh`; paket `.deb` tetap memakai
+alur yang sudah ada.
+
+### Membuat AppImage
+
+```bash
+sudo pacman -S --needed patchelf    # hanya kalau belum ada
+./build-appimage.sh
+```
+
+Hasil: `release/pvz-native-<versi>-x86_64.AppImage` (+ `.sha256`), sekitar 40 MB.
+GTK3 ikut dibundel, jadi mesin tujuan tidak perlu memasang GTK3.
+
+`patchelf` wajib saat GTK dibundel: linuxdeploy menyalin pustaka lalu launcher
+ditimpa hasil build baru, sehingga RUNPATH-nya harus diatur ulang.
+
+AppRun AppImage otomatis memakai `SDL_VIDEODRIVER=x11` bila `DISPLAY` tersedia
+(XWayland), karena driver Wayland SDL2 menggambar kanvas 4:3 di jendela 16:9.
+Ini hanya pembungkus AppImage; launcher dan paket `.deb` tidak berubah.
+
+| Flag | Efek |
+|---|---|
+| `--no-bundle-gtk` | Jangan bundel GTK3 (≈6 MB). Hanya untuk engine statis; engine ber-patch dari sumber biasanya dinamis, jadi flag ini bisa ditolak |
+| `--engine PATH` | Pakai biner engine ber-patch tertentu |
+| `--out DIR` | Tulis hasil ke direktori lain |
+| `--version X.Y.Z` | Timpa versi dari file `VERSION` |
+
+Skrip memakai `linuxdeploy` + plugin GTK dan `appimagetool`. Kalau belum ada,
+keduanya diunduh sekali ke `build/appimage-tools/`; `appimagetool` dari PATH
+(seperti di Arch) dipakai lebih dulu.
+
+### Menjalankan
+
+```bash
+chmod +x pvz-native-0.9.2-x86_64.AppImage
+./pvz-native-0.9.2-x86_64.AppImage
+```
+
+Bila Arch belum punya `libfuse2`, mount AppImage gagal. Jalankan dengan ekstrak:
+
+```bash
+APPIMAGE_EXTRACT_AND_RUN=1 ./pvz-native-0.9.2-x86_64.AppImage
+```
+
+Data pengguna tetap di `~/.local/share/pvz-native` dan `~/.config/pvz-native`,
+di luar AppImage — aman saat berkas AppImage diganti versi baru.
+
+Catatan portabilitas: AppImage yang membundel GTK3 memakai pustaka dari distro
+pembuatnya. Dibangun di Arch rolling, ia cocok untuk Arch/CachyOS saat itu; untuk
+mesin yang lebih tua, build ulang di distro target atau pakai `--no-bundle-gtk`.

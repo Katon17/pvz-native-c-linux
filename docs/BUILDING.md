@@ -299,3 +299,75 @@ The tag triggers CI to build and publish the release automatically.
 | `ENGINE_SHA256 mismatch` | Binary differs from the pin | Use route A (§3.7), or rebuild and update the checksum (§3.7 route B) |
 | `gtk/gtk.h: No such file` | GTK3 dev headers missing | `sudo apt install libgtk-3-dev` |
 | `cmake --build` succeeds but behaviour differs | An old binary is still installed | Re-run `strip -o`, replace the file, check `sha256sum` |
+
+---
+
+## 8. Arch Linux / CachyOS and AppImage
+
+The C launcher uses nothing Debian-specific. On Arch:
+
+```bash
+sudo pacman -S --needed base-devel gtk3 zlib
+make -C src CFLAGS="-O2 -Werror"
+./src/pvz-native --doctor
+```
+
+The engine used by the AppImage must **already contain
+`patches/widescreen.patch`**. The script rejects a stock upstream engine
+because it has no About/Cheats panel. If you do not have a patched binary yet,
+build the engine as in §3 (the patch is applied in §3.2), then point to it with
+`--engine /path/to/pvz-portable`. The engine binary is not committed (see
+`.gitignore`).
+
+This AppImage route is separate from `build-deb.sh`; the `.deb` package keeps
+its existing flow.
+
+### Building the AppImage
+
+```bash
+sudo pacman -S --needed patchelf    # only if not installed yet
+./build-appimage.sh
+```
+
+Output: `release/pvz-native-<version>-x86_64.AppImage` (+ `.sha256`), about
+40 MB. GTK3 is bundled, so target machines do not need GTK3 installed.
+
+`patchelf` is required when GTK is bundled: linuxdeploy copies libraries and
+then the launcher is overwritten with the newly built binary, so its RUNPATH
+must be set again.
+
+The AppImage AppRun automatically uses `SDL_VIDEODRIVER=x11` when `DISPLAY` is
+available (XWayland), because SDL2's Wayland driver draws a 4:3 canvas inside a
+16:9 window. This is only the AppImage wrapper; the launcher and `.deb` package
+are unchanged.
+
+| Flag | Effect |
+|---|---|
+| `--no-bundle-gtk` | Do not bundle GTK3 (≈6 MB). Only for a static engine; a patched engine built from source is usually dynamic, so this flag may be rejected |
+| `--engine PATH` | Use a specific patched engine binary |
+| `--out DIR` | Write artifacts elsewhere |
+| `--version X.Y.Z` | Override the version from `VERSION` |
+
+The script uses `linuxdeploy` + the GTK plugin and `appimagetool`. Missing tools
+are downloaded once into `build/appimage-tools/`; an `appimagetool` already on
+`PATH` (as on Arch) is preferred.
+
+### Running
+
+```bash
+chmod +x pvz-native-0.9.2-x86_64.AppImage
+./pvz-native-0.9.2-x86_64.AppImage
+```
+
+If Arch has no `libfuse2`, mounting fails. Run it extracted instead:
+
+```bash
+APPIMAGE_EXTRACT_AND_RUN=1 ./pvz-native-0.9.2-x86_64.AppImage
+```
+
+User data stays in `~/.local/share/pvz-native` and `~/.config/pvz-native`,
+outside the AppImage — safe when the AppImage is replaced.
+
+Portability note: a GTK3-bundling AppImage uses libraries from the distro that
+built it. Built on Arch rolling, it matches Arch/CachyOS at that point in time;
+for older machines, rebuild on the target distro or use `--no-bundle-gtk`.
