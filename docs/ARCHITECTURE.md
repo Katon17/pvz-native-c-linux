@@ -134,7 +134,7 @@ nothing without documenting it.
 
 | File | Contents |
 |---|---|
-| `patches/widescreen.patch` | Full diff against upstream (635 lines), the source of our LGPL obligation. |
+| `patches/widescreen.patch` | Full diff against upstream (886 lines), the source of our LGPL obligation. |
 | `ENGINE_SHA256` in `build-deb.sh` | Checksum of the binary allowed into the package. The build fails on mismatch. |
 
 **The rule we hold to:** if the patch changes, the checksum **must** be updated
@@ -151,11 +151,12 @@ without a trace.
 ### What the patch changes
 
 1. `GLInterface.cpp` — *stretch* branch in `UpdateViewport()` when
-   `gWideScreenStretch` is active (viewport becomes `0,0,1366,768` instead of
-   `171,0,1024,768`).
+   `gWideScreenStretch` is active: the 800×600 canvas is stretched to fill the
+   whole window (e.g. `0,0,1366,768`); normal mode keeps the centered 4:3
+   viewport (`171,0,1024,768`).
 2. `SexyAppBase.cpp` — reads `PVZ_WIDESCREEN` + registry key, default **on**.
 3. `NewOptionsDialog.cpp/.h` — the "Fill Screen (16:9)" row, the About panel,
-   and the donation buttons (`SDL_OpenURL`).
+   the Cheats panel, and the donation buttons (`SDL_OpenURL`).
 4. `Window.cpp` — syncs `mIsWindowed` with the actual SDL flag.
 5. `LawnApp.cpp` — `SwitchScreenMode(..., true)` so mode changes are not ignored.
 
@@ -165,17 +166,17 @@ without a trace.
 
 ```
 LawnApp::Init
-  mWidth = gLogicalWidth   (800 normally, 1067 when stretched)
+  mWidth = BOARD_WIDTH (800)
        │
        ▼
 GLInterface::Init
   mWidth = mApp->mWidth
-  glUniformMatrix4fv(ortho 0..mWidth)     ← horizontal drawing space widens
+  glUniformMatrix4fv(ortho 0..800)        ← logical canvas stays 800×600
        │
        ▼
 GLInterface::UpdateViewport()   ← PATCH POINT
-  normal mode : viewport 171,0,1024,768   (4:3 pillarbox)
-  stretch mode: viewport 0,0,1366,768     (full 16:9 fill)
+  normal mode : viewport 171,0,1024,768   (4:3 pillarbox, centered)
+  stretch mode: viewport 0,0,1366,768     (800×600 canvas stretched full 16:9)
        │
        ▼
 glViewport(...) every frame

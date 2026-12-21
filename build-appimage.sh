@@ -25,8 +25,10 @@
 # patchelf dipakai untuk memberi DT_RUNPATH setelah linuxdeploy menyalin
 # pustaka ke usr/lib; tanpa itu launcher jatuh ke GTK3 sistem.
 #
-# Kalau linuxdeploy/appimagetool tidak ada, skrip mengunduhnya sekali ke
-# build/appimage-tools/ (folder build/ sudah masuk .gitignore).
+# Alat build (linuxdeploy, plugin GTK, appimagetool, type2-runtime) dipin ke
+# versi/commit tetap dan diunduh ke build/appimage-tools/ (folder build/ sudah
+# masuk .gitignore). SHA256 setiap alat diverifikasi; kalau tidak cocok, build
+# berhenti. `strings` dari binutils wajib ada untuk memeriksa penanda patch.
 
 set -euo pipefail
 
@@ -42,9 +44,27 @@ OUT_DIR="${ROOT}/release"
 TOOLS_DIR="${ROOT}/build/appimage-tools"
 BUNDLE_GTK=1
 
+# Semua alat yang diunduh dipin ke versi/commit tetap dan diverifikasi
+# SHA256-nya; jangan memakai URL yang berubah tanpa checksum.
+# linuxdeploy belum punya tag rilis yang mendukung section .relr.dyn dari
+# binutils Arch terbaru (tag 1-alpha-20251107-1 gagal saat strip). Pin build
+# continuous commit 07333c6 lewat SHA256; kalau upstream mengganti aset,
+# checksum tidak cocok dan build berhenti.
+LINUXDEPLOY_VERSION="continuous-07333c6"
 LINUXDEPLOY_URL="https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
-GTK_PLUGIN_URL="https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh"
-APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+LINUXDEPLOY_SHA256="36afdc02a991409fc418c110ecc23b1d0e89b792b437551d64a165c585efb0a1"
+
+GTK_PLUGIN_COMMIT="3b67a1d1c1b0c8268f57f2bce40fe2d33d409cea"
+GTK_PLUGIN_URL="https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/${GTK_PLUGIN_COMMIT}/linuxdeploy-plugin-gtk.sh"
+GTK_PLUGIN_SHA256="b0f4cbc684a0103a9651f0955b635eaea0096b3a66c0f5a2c2aa337960375171"
+
+APPIMAGETOOL_VERSION="1.9.1"
+APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+
+TYPE2_RUNTIME_VERSION="20251108"
+TYPE2_RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/${TYPE2_RUNTIME_VERSION}/runtime-x86_64"
+TYPE2_RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
 
 log()  { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
@@ -83,6 +103,12 @@ fi
 command -v make >/dev/null || die "make tidak ditemukan (sudo pacman -S base-devel)"
 command -v cc   >/dev/null || die "cc tidak ditemukan (sudo pacman -S base-devel)"
 command -v pkg-config >/dev/null || die "pkg-config tidak ditemukan (sudo pacman -S base-devel)"
+command -v sha256sum >/dev/null \
+    || die "sha256sum tidak ditemukan (sudo pacman -S coreutils)"
+command -v strings >/dev/null \
+    || die "strings tidak ditemukan; binutils wajib untuk memeriksa penanda patch engine.
+  Arch/CachyOS: sudo pacman -S binutils
+  Debian/Ubuntu: sudo apt install binutils"
 
 pkg-config --exists gtk+-3.0 \
     || die "header GTK3 tidak ada. Arch/CachyOS: sudo pacman -S gtk3
@@ -91,19 +117,44 @@ pkg-config --exists zlib \
     || die "header zlib tidak ada. Arch/CachyOS: sudo pacman -S zlib
 Debian/Ubuntu: sudo apt install zlib1g-dev"
 
-download() { # download <url> <tujuan>
-    local url="$1" dst="$2" tmp
+verify_sha256() { # verify_sha256 <berkas> <sha256> <label>
+    local file="$1" want="$2" label="$3" got
+    got="$(sha256sum "$file" | awk '{print $1}')"
+    if [ "$got" != "$want" ]; then
+        die "checksum $label tidak cocok
+  berkas  : $file
+  diharap : $want
+  didapat : $got
+Hapus berkas itu atau pakai --tools-dir lain lalu jalankan ulang."
+    fi
+}
+
+download() { # download <url> <tujuan> <sha256> <label>
+    local url="$1" dst="$2" want="$3" label="$4" tmp
     tmp="$(mktemp)"
-    log "Mengunduh $(basename "$dst")"
+    log "Mengunduh $label"
     if command -v curl >/dev/null; then
-        curl -fL --retry 3 --connect-timeout 20 -o "$tmp" "$url"
+        curl -fL --retry 3 --connect-timeout 20 -o "$tmp" "$url" \
+            || { rm -f "$tmp"; die "gagal mengunduh $label"; }
     elif command -v wget >/dev/null; then
-        wget -q -O "$tmp" "$url"
+        wget -q -O "$tmp" "$url" \
+            || { rm -f "$tmp"; die "gagal mengunduh $label"; }
     else
         rm -f "$tmp"; die "butuh curl atau wget untuk mengunduh alat AppImage"
     fi
+    verify_sha256 "$tmp" "$want" "$label"
     install -Dm755 "$tmp" "$dst"
     rm -f "$tmp"
+}
+
+ensure_tool() { # ensure_tool <tujuan> <url> <sha256> <label>
+    local path="$1" url="$2" want="$3" label="$4"
+    if [ -f "$path" ]; then
+        verify_sha256 "$path" "$want" "$label"
+        chmod 0755 "$path"
+    else
+        download "$url" "$path" "$want" "$label"
+    fi
 }
 
 # --------------------------------------------------------------- engine
@@ -119,23 +170,30 @@ fi
 
 # ------------------------------------------------------- penjaga patch engine
 # Engine upstream polos tidak punya panel Tentang/Cheats maupun Fill Screen.
-# Tanpa pemeriksaan ini, AppImage bisa diam-diam memuat engine tanpa patch —
-# persis keluhan "widescreen dan menu Cheats tidak muncul".
-if command -v strings >/dev/null 2>&1; then
-    ENGINE_STRINGS="$(mktemp)"
-    strings -a "$ENGINE_SRC" > "$ENGINE_STRINGS" 2>/dev/null || true
-    for marker in "Tentang / About" "Cheats (ON)" "Fill Screen (16:9)"; do
-        if ! grep -aFq "$marker" "$ENGINE_STRINGS"; then
-            rm -f "$ENGINE_STRINGS"
-            die "engine tidak memuat \"$marker\"; ini engine upstream tanpa
+# Pemeriksaan strings ini WAJIB: kalau `strings` tidak tersedia, skrip sudah
+# berhenti di bagian dependensi, bukan melewati penjaga diam-diam.
+check_patched_engine() { # check_patched_engine <biner> <konteks>
+    local bin="$1" context="$2" list marker
+    list="$(mktemp)"
+    if ! strings -a "$bin" > "$list" 2>/dev/null; then
+        rm -f "$list"
+        die "gagal membaca strings dari $context"
+    fi
+    for marker in "Tentang / About" "Cheats (ON)" "Fill Screen (16:9)" \
+                  "Sun tak terbatas" "Tanpa cooldown"; do
+        if ! grep -aFq "$marker" "$list"; then
+            rm -f "$list"
+            die "$context tidak memuat \"$marker\"; ini engine upstream tanpa
 patches/widescreen.patch, jadi widescreen dan panel Cheats tidak akan muncul.
 
 Bangun engine dari sumber (docs/BUILDING.md bagian 3), lalu tunjuk hasilnya:
   ./build-appimage.sh --engine /path/ke/pvz-portable"
         fi
     done
-    rm -f "$ENGINE_STRINGS"
-fi
+    rm -f "$list"
+}
+
+check_patched_engine "$ENGINE_SRC" "engine $ENGINE_SRC"
 
 # Engine statis (libc/libm saja) paling portabel. Engine hasil build sendiri
 # biasanya dinamis; pustakanya ikut dibundel linuxdeploy, jadi tetap jalan.
@@ -191,8 +249,10 @@ if [ "$BUNDLE_GTK" -eq 1 ]; then
     mkdir -p "$TOOLS_DIR"
     LINUXDEPLOY="${TOOLS_DIR}/linuxdeploy"
     GTK_PLUGIN="${TOOLS_DIR}/linuxdeploy-plugin-gtk.sh"
-    [ -x "$LINUXDEPLOY" ] || download "$LINUXDEPLOY_URL" "$LINUXDEPLOY"
-    [ -x "$GTK_PLUGIN" ]   || download "$GTK_PLUGIN_URL" "$GTK_PLUGIN"
+    ensure_tool "$LINUXDEPLOY" "$LINUXDEPLOY_URL" "$LINUXDEPLOY_SHA256" \
+        "linuxdeploy ${LINUXDEPLOY_VERSION}"
+    ensure_tool "$GTK_PLUGIN" "$GTK_PLUGIN_URL" "$GTK_PLUGIN_SHA256" \
+        "linuxdeploy-plugin-gtk ${GTK_PLUGIN_COMMIT:0:12}"
 
     log "Menyiapkan AppDir + pustaka GTK3 (linuxdeploy)"
     ARCH=x86_64 DEPLOY_GTK_VERSION=3 PATH="${TOOLS_DIR}:${PATH}" \
@@ -275,19 +335,19 @@ if [ ! -e "$APPDIR/${APP}.desktop" ] || [ -L "$APPDIR/${APP}.desktop" ]; then
 fi
 
 # --------------------------------------------------------- bangun AppImage
-if command -v appimagetool >/dev/null 2>&1; then
-    APPIMAGETOOL="$(command -v appimagetool)"
-else
-    mkdir -p "$TOOLS_DIR"
-    APPIMAGETOOL="${TOOLS_DIR}/appimagetool"
-    [ -x "$APPIMAGETOOL" ] || download "$APPIMAGETOOL_URL" "$APPIMAGETOOL"
-fi
+mkdir -p "$TOOLS_DIR"
+APPIMAGETOOL="${TOOLS_DIR}/appimagetool"
+TYPE2_RUNTIME="${TOOLS_DIR}/runtime-x86_64"
+ensure_tool "$APPIMAGETOOL" "$APPIMAGETOOL_URL" "$APPIMAGETOOL_SHA256" \
+    "appimagetool ${APPIMAGETOOL_VERSION}"
+ensure_tool "$TYPE2_RUNTIME" "$TYPE2_RUNTIME_URL" "$TYPE2_RUNTIME_SHA256" \
+    "type2-runtime ${TYPE2_RUNTIME_VERSION}"
 
 mkdir -p "$OUT_DIR"
 OUT="${OUT_DIR}/${APP}-${VERSION}-x86_64.AppImage"
 log "Membuat $(basename "$OUT")"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 \
-    "$APPIMAGETOOL" "$APPDIR" "$OUT" >/dev/null
+    "$APPIMAGETOOL" --runtime-file "$TYPE2_RUNTIME" "$APPDIR" "$OUT" >/dev/null
 chmod 0755 "$OUT"
 ( cd "$OUT_DIR" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256" )
 
@@ -313,13 +373,7 @@ printf '%s\n' "$WHERE" | grep -q '^saves  *: ' \
 EXTRACTED_ENGINE="$TEST_HOME/squashfs-root/usr/lib/${APP}/engine/pvz-portable"
 [ -x "$EXTRACTED_ENGINE" ] \
     || die "uji gagal: engine tidak ada di dalam AppImage"
-if command -v strings >/dev/null 2>&1; then
-    strings -a "$EXTRACTED_ENGINE" > "$TEST_HOME/engine.strings" 2>/dev/null || true
-    for marker in "Tentang / About" "Cheats (ON)" "Fill Screen (16:9)"; do
-        grep -aFq "$marker" "$TEST_HOME/engine.strings" \
-            || die "uji gagal: engine dalam AppImage tanpa penanda \"$marker\""
-    done
-fi
+check_patched_engine "$EXTRACTED_ENGINE" "engine dalam AppImage"
 
 log "Selesai."
 printf '   AppImage : %s\n' "$OUT"

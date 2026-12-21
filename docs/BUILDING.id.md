@@ -96,10 +96,9 @@ patch -p1 --fuzz=3           < ~/pvz-native-linux/patches/widescreen.patch  # te
 > `patch` dengan `--fuzz=3` menerapkannya dengan bersih. Ini wajar, bukan tanda
 > patch-nya rusak.
 
-Setelah diterapkan, patch menyentuh 12 berkas: `GameConstants.h`,
-`Board.{h,cpp}`, `SeedPacket.cpp`, `NewOptionsDialog.{h,cpp}`,
-`TitleScreen.cpp`, `LawnApp.cpp`, `SexyAppBase.cpp`, `GLInterface.{h,cpp}`,
-dan `platform/default/Window.cpp`.
+Setelah diterapkan, patch menyentuh 10 berkas: `Board.{h,cpp}`,
+`SeedPacket.cpp`, `NewOptionsDialog.{h,cpp}`, `LawnApp.cpp`,
+`SexyAppBase.cpp`, `GLInterface.{h,cpp}`, dan `platform/default/Window.cpp`.
 
 ### 3.3 SDL3 (statis)
 
@@ -352,9 +351,13 @@ Ini hanya pembungkus AppImage; launcher dan paket `.deb` tidak berubah.
 | `--out DIR` | Tulis hasil ke direktori lain |
 | `--version X.Y.Z` | Timpa versi dari file `VERSION` |
 
-Skrip memakai `linuxdeploy` + plugin GTK dan `appimagetool`. Kalau belum ada,
-keduanya diunduh sekali ke `build/appimage-tools/`; `appimagetool` dari PATH
-(seperti di Arch) dipakai lebih dulu.
+Skrip memakai alat build yang dipin: `linuxdeploy` snapshot `continuous-07333c6`,
+plugin GTK commit `3b67a1d1c1b0`, `appimagetool` `1.9.1`, dan type2-runtime
+`20251108`. Alat diunduh ke `build/appimage-tools/` dan checksum SHA256-nya
+diverifikasi sebelum dipakai; kalau tidak cocok, build berhenti. Skrip juga
+mewajibkan `strings` (binutils) dan menolak engine yang tidak memuat penanda
+widescreen/Cheats, jadi engine tanpa patch tidak bisa lolos diam-diam.
+Checksum yang dipin ada di `build-appimage.sh`.
 
 ### Menjalankan
 

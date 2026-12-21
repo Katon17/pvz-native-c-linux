@@ -15,6 +15,16 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
   Launcher dan paket `.deb` tidak diubah.
 - `docs/BUILDING.{id,}.md` bagian 8: dependensi Arch/CachyOS (`base-devel gtk3
   zlib patchelf`), cara membuat dan menjalankan AppImage.
+- Alat build AppImage dipin (`linuxdeploy` `continuous-07333c6`, plugin GTK
+  commit `3b67a1d1c1b0`, `appimagetool` `1.9.1`, type2-runtime `20251108`) dan
+  checksum SHA256-nya diverifikasi sebelum dipakai. Pemeriksaan `strings`
+  untuk penanda engine ber-patch kini wajib; build berhenti bila `strings`
+  tidak tersedia atau penanda tidak lengkap.
+
+### Diperbaiki — tampilan 16:9
+- `patches/widescreen.patch`: mode 16:9 kini merentangkan kanvas 800×600 ke
+  seluruh jendela, sehingga latar menu tidak lagi menyisakan pita hitam di
+  kanan dan tombol Zombatar tidak nyasar. Mode 4:3 tetap letterbox di tengah.
 
 ## [0.9.2] — 2026-11-14
 

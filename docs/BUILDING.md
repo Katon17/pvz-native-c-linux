@@ -97,10 +97,9 @@ patch -p1 --fuzz=3           < ~/pvz-native-linux/patches/widescreen.patch  # ap
 > with `--fuzz=3` applies it cleanly. This is expected, not a sign of a broken
 > patch.
 
-After applying, the patch touches 12 files: `GameConstants.h`,
-`Board.{h,cpp}`, `SeedPacket.cpp`, `NewOptionsDialog.{h,cpp}`,
-`TitleScreen.cpp`, `LawnApp.cpp`, `SexyAppBase.cpp`, `GLInterface.{h,cpp}`,
-and `platform/default/Window.cpp`.
+After applying, the patch touches 10 files: `Board.{h,cpp}`,
+`SeedPacket.cpp`, `NewOptionsDialog.{h,cpp}`, `LawnApp.cpp`,
+`SexyAppBase.cpp`, `GLInterface.{h,cpp}`, and `platform/default/Window.cpp`.
 
 ### 3.3 SDL3 (static)
 
@@ -348,9 +347,13 @@ are unchanged.
 | `--out DIR` | Write artifacts elsewhere |
 | `--version X.Y.Z` | Override the version from `VERSION` |
 
-The script uses `linuxdeploy` + the GTK plugin and `appimagetool`. Missing tools
-are downloaded once into `build/appimage-tools/`; an `appimagetool` already on
-`PATH` (as on Arch) is preferred.
+The script uses pinned build tools: `linuxdeploy` snapshot `continuous-07333c6`,
+`linuxdeploy-plugin-gtk` commit `3b67a1d1c1b0`, `appimagetool` `1.9.1`, and
+type2-runtime `20251108`. They are downloaded into `build/appimage-tools/` and
+their SHA256 checksums are verified before use; a mismatch stops the build.
+The script also requires `strings` (binutils) and refuses any engine that does
+not contain the widescreen/Cheats markers, so an unpatched engine cannot slip
+through silently. The pinned checksums live in `build-appimage.sh`.
 
 ### Running
 
