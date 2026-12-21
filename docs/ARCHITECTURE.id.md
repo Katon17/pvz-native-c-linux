@@ -130,7 +130,7 @@ mengubah apa pun tanpa mendokumentasikannya.
 
 | Berkas | Isi |
 |---|---|
-| `patches/widescreen.patch` | Diff lengkap terhadap upstream (635 baris), sumber kewajiban LGPL. |
+| `patches/widescreen.patch` | Diff lengkap terhadap upstream (886 baris), sumber kewajiban LGPL. |
 | `ENGINE_SHA256` di `build-deb.sh` | Checksum biner yang diizinkan masuk paket. Build gagal kalau tidak cocok. |
 
 **Aturan yang dipegang:** kalau patch berubah, checksum **wajib** diperbarui di
@@ -146,11 +146,12 @@ commit yang sama. Ini mencegah biner tak dikenal masuk paket tanpa jejak.
 ### Apa yang diubah patch
 
 1. `GLInterface.cpp` — cabang *stretch* di `UpdateViewport()` saat
-   `gWideScreenStretch` aktif (viewport jadi `0,0,1366,768` alih-alih
-   `171,0,1024,768`).
+   `gWideScreenStretch` aktif: kanvas 800×600 direntangkan memenuhi seluruh
+   jendela (mis. `0,0,1366,768`); mode normal memakai viewport 4:3 di tengah
+   (`171,0,1024,768`).
 2. `SexyAppBase.cpp` — baca `PVZ_WIDESCREEN` + key registry, default **aktif**.
 3. `NewOptionsDialog.cpp/.h` — baris "Fill Screen (16:9)", panel Tentang,
-   tombol donasi (`SDL_OpenURL`).
+   panel Cheats, tombol donasi (`SDL_OpenURL`).
 4. `Window.cpp` — sinkronisasi `mIsWindowed` dengan flag SDL sebenarnya.
 5. `LawnApp.cpp` — `SwitchScreenMode(..., true)` agar perubahan mode tidak
    diabaikan.
@@ -161,17 +162,17 @@ commit yang sama. Ini mencegah biner tak dikenal masuk paket tanpa jejak.
 
 ```
 LawnApp::Init
-  mWidth = gLogicalWidth   (800 normal, 1067 saat stretch)
+  mWidth = BOARD_WIDTH (800)
        │
        ▼
 GLInterface::Init
   mWidth = mApp->mWidth
-  glUniformMatrix4fv(ortho 0..mWidth)     ← ruang gambar horizontal melebar
+  glUniformMatrix4fv(ortho 0..800)        ← kanvas logika tetap 800×600
        │
        ▼
 GLInterface::UpdateViewport()   ← TITIK PATCH
-  mode normal : viewport 171,0,1024,768   (pillarbox 4:3)
-  mode stretch: viewport 0,0,1366,768     (isi penuh 16:9)
+  mode normal : viewport 171,0,1024,768   (pillarbox 4:3 di tengah)
+  mode stretch: viewport 0,0,1366,768     (kanvas 800×600 direntangkan penuh 16:9)
        │
        ▼
 glViewport(...) setiap frame

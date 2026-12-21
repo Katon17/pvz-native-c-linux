@@ -48,6 +48,7 @@ jobs:
       - name: Shell syntax
         run: |
           bash -n build-deb.sh
+          bash -n build-appimage.sh
           bash -n scripts/release.sh
 
       - name: Repo hygiene (no game assets, no stray Python in the launcher)
@@ -83,6 +84,65 @@ jobs:
         run: |
           ./src/pvz-native --where
           ./src/pvz-native --doctor || true   # kode 1 = ada masalah, bukan crash
+
+  appimage:
+    name: Build AppImage
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-3-dev \
+                                  zlib1g-dev patchelf binutils libglib2.0-bin \
+                                  cmake ninja-build libsdl2-dev libpng-dev \
+                                  libjpeg-dev libopenmpt-dev
+
+      - name: Build patched engine (0.2.7 + patches/widescreen.patch)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch 0.2.7 \
+              https://github.com/wszqkzqk/PvZ-Portable /tmp/PvZ-Portable
+          cd /tmp/PvZ-Portable
+          patch -p1 < "$GITHUB_WORKSPACE/patches/widescreen.patch"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DJPEG_LIBRARY=/usr/lib/x86_64-linux-gnu/libjpeg.a
+          cmake --build build -j"$(nproc)"
+          mkdir -p "$GITHUB_WORKSPACE/lib/pvz-native/engine"
+          strip -o "$GITHUB_WORKSPACE/lib/pvz-native/engine/pvz-portable" \
+                build/pvz-portable
+
+      - name: Engine tanpa patch wajib ditolak
+        run: |
+          set -euo pipefail
+          if ./build-appimage.sh --engine /bin/true --out /tmp/reject-appimage \
+               > /tmp/reject-appimage.log 2>&1; then
+            echo "::error::engine tanpa patch lolos pemeriksaan strings"
+            exit 1
+          fi
+          grep -q 'Tentang / About' /tmp/reject-appimage.log \
+            || { cat /tmp/reject-appimage.log
+                 echo "::error::pesan penolakan tidak sesuai"; exit 1; }
+          echo "OK: engine tanpa patch ditolak."
+
+      - name: Build AppImage (alat dipin + checksum diverifikasi)
+        run: ./build-appimage.sh
+
+      - name: Verify AppImage checksum
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum -c ./*.AppImage.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pvz-native-appimage
+          path: |
+            release/*.AppImage
+            release/*.AppImage.sha256
+          if-no-files-found: error
 
   package:
     name: Build .deb

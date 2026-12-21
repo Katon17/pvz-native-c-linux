@@ -130,6 +130,21 @@ load. Nothing else.
 4. Wish to remove it later? `sudo apt remove pvz-native`. Your assets in
    `~/.local/share/pvz-native` are left alone.
 
+### Arch Linux / non-Debian distros — AppImage
+
+The `.deb` package is for Debian/Ubuntu/Mint only. On Arch/CachyOS (and other
+distros) you can use an AppImage: launcher, engine, and GTK3 in one file. Its
+engine must already be patched so widescreen and the Cheats panel appear.
+
+```bash
+chmod +x pvz-native-0.9.2-x86_64.AppImage
+./pvz-native-0.9.2-x86_64.AppImage
+```
+
+No AppImage yet? Build one — on Arch just
+`sudo pacman -S --needed base-devel gtk3 zlib patchelf`, then
+`./build-appimage.sh` (guide: [docs/BUILDING.md](docs/BUILDING.md) section 8).
+
 Verify a download before installing:
 
 ```bash
@@ -225,6 +240,9 @@ strip -o /path/to/pvz-native-linux-c/lib/pvz-native/engine/pvz-portable \
 # 3. package
 cd /path/to/pvz-native-linux-c
 ./build-deb.sh                     # -> release/pvz-native_<ver>_amd64.deb
+
+# Alternative for Arch/non-Debian distros: a single AppImage file
+./build-appimage.sh                # -> release/pvz-native-<ver>-x86_64.AppImage
 ```
 
 `-DJPEG_LIBRARY=<path to libjpeg.a>` is the only incantation that works;
