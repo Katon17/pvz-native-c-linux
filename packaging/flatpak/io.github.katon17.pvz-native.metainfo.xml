@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.katon17.pvz-native</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Plants vs. Zombies</name>
+  <summary>Native Linux port of Plants vs. Zombies: Game of the Year</summary>
+  <description>
+    <p>
+      Launcher and asset manager for a native, plugin-free Linux build of
+      Plants vs. Zombies: Game of the Year Edition, powered by the open source
+      PvZ-Portable engine.
+    </p>
+    <p>
+      This package ships the launcher and engine only. It does not contain
+      game assets. You must supply main.pak and the properties/ folder from a
+      copy of the game you own.
+    </p>
+  </description>
+  <developer_name>Katon Bagaskoro</developer_name>
+  <url type="homepage">https://github.com/Katon17/pvz-native-linux</url>
+  <launchable type="desktop-id">io.github.katon17.pvz-native.desktop</launchable>
+  <provides>
+    <binary>pvz-native</binary>
+  </provides>
+  <categories>
+    <category>Game</category>
+    <category>StrategyGame</category>
+  </categories>
+</component>

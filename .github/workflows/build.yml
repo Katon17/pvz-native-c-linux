@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Harus sama dengan versi + SHA-256 di packaging/flatpak/...yml.
+  PVZ_PORTABLE_VERSION: "0.2.7"
+  PVZ_PORTABLE_SHA256: "7ee5398d772df1aa3453e762b5e43457700793ec0bc12b7c885875f792c85675"
+
 jobs:
   test:
     name: Test (launcher C)
@@ -49,7 +54,25 @@ jobs:
         run: |
           bash -n build-deb.sh
           bash -n build-appimage.sh
+          bash -n build-flatpak.sh
+          sh -n packaging/flatpak/pvz-native-wrapper.sh
           bash -n scripts/release.sh
+
+      - name: Manifest Flatpak mempin versi + SHA-256
+        run: |
+          set -euo pipefail
+          M=packaging/flatpak/io.github.katon17.pvz-native.yml
+          grep -q "PvZ-Portable/archive/refs/tags/${PVZ_PORTABLE_VERSION}.tar.gz" "$M"
+          grep -q "sha256: ${PVZ_PORTABLE_SHA256}" "$M"
+          python3 - "$M" <<'EOF'
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          archives = text.count("type: archive")
+          hashes = len(re.findall(r"sha256:\s*[0-9a-f]{64}\b", text))
+          if archives == 0 or hashes != archives:
+              sys.exit(f"source archive belum dipin SHA-256: {archives} arsip, {hashes} sha256")
+          print(f"OK: {archives} arsip sumber dipin SHA-256")
+          EOF
 
       - name: Repo hygiene (no game assets, no stray Python in the launcher)
         run: |
@@ -103,8 +126,12 @@ jobs:
       - name: Build patched engine (0.2.7 + patches/widescreen.patch)
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch 0.2.7 \
-              https://github.com/wszqkzqk/PvZ-Portable /tmp/PvZ-Portable
+          curl -fL --retry 3 --connect-timeout 20 \
+              -o /tmp/pvz-portable.tar.gz \
+              "https://github.com/wszqkzqk/PvZ-Portable/archive/refs/tags/${PVZ_PORTABLE_VERSION}.tar.gz"
+          echo "${PVZ_PORTABLE_SHA256}  /tmp/pvz-portable.tar.gz" | sha256sum -c -
+          rm -rf /tmp/PvZ-Portable && mkdir -p /tmp/PvZ-Portable
+          tar -xzf /tmp/pvz-portable.tar.gz -C /tmp/PvZ-Portable --strip-components=1
           cd /tmp/PvZ-Portable
           patch -p1 < "$GITHUB_WORKSPACE/patches/widescreen.patch"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -144,6 +171,53 @@ jobs:
             release/*.AppImage.sha256
           if-no-files-found: error
 
+  flatpak:
+    name: Build Flatpak
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flatpak + runtime/SDK 26.08
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub \
+              https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub \
+              org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
+
+      - name: Engine tanpa patch wajib ditolak (Flatpak)
+        run: |
+          set -euo pipefail
+          if ./build-flatpak.sh --check-engine /bin/true \
+               > /tmp/reject-flatpak.log 2>&1; then
+            echo "::error::engine tanpa patch lolos pemeriksaan strings"
+            exit 1
+          fi
+          grep -q 'Tentang / About' /tmp/reject-flatpak.log \
+            || { cat /tmp/reject-flatpak.log
+                 echo "::error::pesan penolakan tidak sesuai"; exit 1; }
+          echo "OK: engine tanpa patch ditolak."
+
+      - name: Build Flatpak bundle (sumber dipin + SHA-256)
+        run: ./build-flatpak.sh --jobs 2
+
+      - name: Verify Flatpak checksum
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum -c ./*.flatpak.sha256
+          test -s ./*.flatpak
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pvz-native-flatpak
+          path: |
+            release/*.flatpak
+            release/*.flatpak.sha256
+          if-no-files-found: error
+
   package:
     name: Build .deb
     needs: test
@@ -168,8 +242,12 @@ jobs:
           # Sebagai gantinya: bangun engine sendiri dari upstream + patch.
           sudo apt-get install -y cmake ninja-build libsdl2-dev libpng-dev \
                                   libjpeg-dev libopenmpt-dev
-          git clone --depth 1 --branch 0.2.7 \
-              https://github.com/wszqkzqk/PvZ-Portable /tmp/PvZ-Portable
+          curl -fL --retry 3 --connect-timeout 20 \
+              -o /tmp/pvz-portable.tar.gz \
+              "https://github.com/wszqkzqk/PvZ-Portable/archive/refs/tags/${PVZ_PORTABLE_VERSION}.tar.gz"
+          echo "${PVZ_PORTABLE_SHA256}  /tmp/pvz-portable.tar.gz" | sha256sum -c -
+          rm -rf /tmp/PvZ-Portable && mkdir -p /tmp/PvZ-Portable
+          tar -xzf /tmp/pvz-portable.tar.gz -C /tmp/PvZ-Portable --strip-components=1
           cd /tmp/PvZ-Portable
           patch -p1 < "$GITHUB_WORKSPACE/patches/widescreen.patch"
           # libjpeg WAJIB statis: itulah yang memperbaiki kegagalan

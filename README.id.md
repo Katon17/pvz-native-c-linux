@@ -150,6 +150,30 @@ Verifikasi unduhan sebelum memasang:
 sha256sum -c pvz-native_0.9.2_amd64.deb.sha256
 ```
 
+### Flatpak (semua distro)
+
+Bundle Flatpak mandiri tersedia untuk distro yang punya Flatpak. Launcher,
+engine ber-patch (PvZ-Portable 0.2.7 + patch widescreen), libopenmpt, dan
+cabextract semuanya dibangun dari sumber yang dipin; aset game tetap tidak
+disertakan.
+
+```bash
+flatpak install --user ./pvz-native-0.9.2-x86_64.flatpak
+flatpak run io.github.katon17.pvz-native
+```
+
+Bundle membutuhkan `org.freedesktop.Platform//26.08` dari Flathub dan
+mengarahkan Flatpak ke Flathub agar runtime bisa dipasang bila belum ada.
+Saat pertama dibuka, wizard setup muncul. Sandbox diberi `--filesystem=home`
+supaya wizard bisa membaca ISO, ZIP, installer, atau folder Steam milikmu.
+
+Mau membuat bundle sendiri? Lihat
+[docs/BUILDING.id.md](docs/BUILDING.id.md) bagian 9. Data pengguna Flatpak
+tetap di dalam sandbox:
+`~/.var/app/io.github.katon17.pvz-native/data/pvz-native/` untuk aset, save,
+dan log, serta
+`~/.var/app/io.github.katon17.pvz-native/config/pvz-native/` untuk pengaturan.
+
 ### Lokasi berkas
 
 | Apa | Path |
@@ -242,6 +266,9 @@ cd /path/ke/pvz-native-linux-c
 
 # Alternatif untuk Arch/distro non-Debian: satu berkas AppImage
 ./build-appimage.sh                # -> release/pvz-native-<versi>-x86_64.AppImage
+
+# Bundle Flatpak (semua distro; butuh flatpak + flatpak-builder)
+./build-flatpak.sh                 # -> release/pvz-native-<versi>-x86_64.flatpak
 ```
 
 `-DJPEG_LIBRARY=<path ke libjpeg.a>` adalah satu-satunya cara yang bekerja;
