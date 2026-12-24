@@ -78,7 +78,7 @@ containing the skin. No original game assets are included in this repository.
 
 | Main menu | Almanac |
 |---|---|
-| [![Skin Animation main menu](docs/screenshots/skin-animation-menu.png)](docs/screenshots/skin-animation-menu.png) | [![Skin Animation Almanac](docs/screenshots/skin-animation-almanac.png)](docs/screenshots/skin-animation-almanac.png) |
+| [![Skin Animation main menu](docs/screenshots/skin-animation-menu.jpg)](docs/screenshots/skin-animation-menu.jpg) | [![Skin Animation Almanac](docs/screenshots/skin-animation-almanac.jpg)](docs/screenshots/skin-animation-almanac.jpg) |
 
 These user-provided screenshots document the edition; PvZ and mod artwork remain
 the property of their respective rightsholders and are not GPL-licensed.

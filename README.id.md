@@ -79,7 +79,7 @@ berisi skin. Aset game asli tidak disertakan di repository ini.
 
 | Menu utama | Almanac |
 |---|---|
-| [![Menu utama Skin Animation](docs/screenshots/skin-animation-menu.png)](docs/screenshots/skin-animation-menu.png) | [![Almanac Skin Animation](docs/screenshots/skin-animation-almanac.png)](docs/screenshots/skin-animation-almanac.png) |
+| [![Menu utama Skin Animation](docs/screenshots/skin-animation-menu.jpg)](docs/screenshots/skin-animation-menu.jpg) | [![Almanac Skin Animation](docs/screenshots/skin-animation-almanac.jpg)](docs/screenshots/skin-animation-almanac.jpg) |
 
 Tangkapan layar dari pengguna ini untuk dokumentasi; karya seni PvZ dan mod
 adalah milik pemegang hak masing-masing dan tidak berlisensi GPL.
