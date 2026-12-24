@@ -49,6 +49,43 @@ root.
 
 ---
 
+## Edisi Skin Animation 0.9.3
+
+Edisi terpisah **PvZ Native - Skin Animation** menambahkan dukungan skin
+PVZ2PAK karya [JiangNanGame](https://github.com/jiangnangame/PVZ2PAK):
+
+- Memuat animasi dan gambar skin, termasuk perbaikan Dancing Zombie dan Backup
+  Dancer yang sudah dikonfirmasi pengguna di dalam game.
+- Menyesuaikan tata letak Options dan menyembunyikan overlay layar loading yang
+  bertabrakan khusus untuk animasi skin yang cocok.
+- Paket DEB dan AppImage yang telah disiapkan menyertakan skin, sehingga tidak
+  perlu import terpisah. Aset game asli tetap harus disediakan sendiri.
+- Memakai profil terpisah agar aset dan save game asli tidak ditimpa. Skin
+  yang sudah ada dan pilihan Skin ON/OFF sebelumnya tetap dipertahankan.
+
+Edisi ini telah dicoba pengguna di Linux Mint dan melalui pengujian headless
+terbatas; gameplay lengkap dan semua distro belum diverifikasi. Launcher biasa
+di repository ini tetap versi **0.9.2**: CI dan workflow rilis standarnya
+**belum** membangun edisi skin. Source engine dan perubahan launcher didokumentasikan
+di [skin-animation/](skin-animation/). Commit ini tidak berarti paket edisi
+skin sudah diterbitkan sebagai release yang dapat diunduh.
+
+Karya dan lisensi PVZ2PAK milik pembuatnya, bukan GPL proyek ini; lihat
+[lisensinya](https://github.com/jiangnangame/PVZ2PAK/blob/master/LICENSE-ENGLISH.md).
+Pastikan izin distribusi dan ketentuan lisensi sebelum memublikasikan paket
+berisi skin. Aset game asli tidak disertakan di repository ini.
+
+### Tangkapan layar Skin Animation
+
+| Menu utama | Almanac |
+|---|---|
+| [![Menu utama Skin Animation](docs/screenshots/skin-animation-menu.png)](docs/screenshots/skin-animation-menu.png) | [![Almanac Skin Animation](docs/screenshots/skin-animation-almanac.png)](docs/screenshots/skin-animation-almanac.png) |
+
+Tangkapan layar dari pengguna ini untuk dokumentasi; karya seni PvZ dan mod
+adalah milik pemegang hak masing-masing dan tidak berlisensi GPL.
+
+---
+
 ## Tangkapan layar
 
 Keduanya dari ThinkPad X270 yang sama, Linux Mint 22.3 XFCE, 1366×768, dengan

@@ -1,0 +1,81 @@
+--- a/src/Lawn/Widget/NewOptionsDialog.cpp
++++ b/src/Lawn/Widget/NewOptionsDialog.cpp
+@@ -29,6 +29,7 @@
+ #include "../../Resources.h"
+ #include "graphics/GLInterface.h"
+ #include "graphics/Graphics.h"
++#include "graphics/Font.h"
+ #include "../../GameConstants.h"
+ #include "NewOptionsDialog.h"
+ #include "../../ConstEnums.h"
+@@ -64,7 +65,14 @@
+         // producing a one-pixel overflow beyond the click/clip rectangle.
+         compact.SetScale(1.0f, (static_cast<float>(mHeight) - 0.001f) / naturalHeight, 0.0f, 0.0f);
+         bool down = (mIsDown && mIsOver && !mDisabled) ^ mInverted;
+-        DrawStoneButton(&compact, 0, 0, mWidth, naturalHeight, down, mIsOver, mLabel);
++        DrawStoneButton(&compact, 0, 0, mWidth, naturalHeight, down, mIsOver, "");
++        // Draw readable text separately instead of vertically squashing glyphs.
++        // The small font fits fully inside the short button's click rectangle.
++        PvzpDrawString(g, mLabel, mWidth / 2 + (down ? 1 : 0),
++            (mHeight + FONT_DWARVENTODCRAFT12->GetAscent()) / 2 - 2 + (down ? 1 : 0),
++            FONT_DWARVENTODCRAFT12,
++            mIsOver ? Color(150, 255, 75) : Color(75, 220, 40),
++            DrawStringJustification::DS_ALIGN_CENTER);
+     }
+ };
+ std::unique_ptr<LawnStoneButton> OptionsButton(int id, ButtonListener* listener,
+@@ -204,7 +212,9 @@
+ 
+ 	if (!mFromGameSelector)
+ 	{
+-		mMusicVolumeSlider->Resize(199, 108, 135, 26);
++		mMusicVolumeSlider->Resize(199, 115, 135, 20);
++		// The 26px knob can extend beyond its 20px non-overlapping hitbox.
++		mMusicVolumeSlider->mClip = false;
+ 		mSfxVolumeSlider->Resize(199, 135, 135, 26);
+ 		mHardwareAccelerationCheckbox->Resize(283, 161, 46, 30);
+ 		mFullscreenCheckbox->Resize(284, 191, 46, 31);
+@@ -239,9 +249,9 @@
+ 	else
+ 	{
+ 		// One compact row above the game actions, with distinct click areas.
+-		mSkinLinkRect = Sexy::Rect(72, kInGameLinkY - 12, 64, 20);
+-		mAboutLinkRect = Sexy::Rect(140, kInGameLinkY - 12, 120, 20);
+-		mCheatLinkRect = Sexy::Rect(264, kInGameLinkY - 12, 76, 20);
++		mSkinLinkRect = Sexy::Rect(110, kInGameLinkY - 12, 64, 20);
++		mAboutLinkRect = Sexy::Rect(175, kInGameLinkY - 12, 72, 20);
++		mCheatLinkRect = Sexy::Rect(248, kInGameLinkY - 12, 70, 20);
+ 	}
+ 
+ 	if (mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_ZEN_GARDEN || mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
+@@ -261,7 +271,7 @@
+ 	int aWideScreenOffset = 0;
+ 	if (!mFromGameSelector)
+ 	{
+-		aMusicOffset = 4;
++		aMusicOffset = 11;
+ 		aSfxOffset = 4;
+ 		a3DAccelOffset = -3;
+ 		aFullScreenOffset = -3;
+@@ -290,18 +300,18 @@
+ 
+ 	// The setting is a preference; loaded textures change only after restart.
+ 	Sexy::Color aSkinColor = mSkinHover ? Sexy::Color(150, 210, 120) : Sexy::Color(120, 160, 105);
+-	PvzpDrawString(g, mSkinEnabled ? "Skin: ON" : "Skin: OFF", mFromGameSelector ? 210 : 104,
++	PvzpDrawString(g, mSkinEnabled ? "Skin: ON" : "Skin: OFF", mFromGameSelector ? 210 : 142,
+ 		mFromGameSelector ? kAboutLinkY + aWideScreenOffset : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aSkinColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+ 	Sexy::Color aLinkColor = mAboutHover ? Sexy::Color(150, 210, 120) : Sexy::Color(120, 160, 105);
+-	PvzpDrawString(g, mFromGameSelector ? "Tentang / About" : "Tentang", mFromGameSelector ? 160 : 200,
++	PvzpDrawString(g, mFromGameSelector ? "Tentang / About" : "Tentang", mFromGameSelector ? 160 : 211,
+ 		mFromGameSelector ? kAboutLinkY + aWideScreenOffset + kCheatLinkOffsetY : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aLinkColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+ 	Sexy::Color aCheatColor = mCheatHover ? Sexy::Color(230, 150, 110) : Sexy::Color(178, 118, 92);
+ 	const char* aCheatLabel = AnyCheatActive() ? (mFromGameSelector ? "Cheats (ON)" : "Cheat: ON") : "Cheats";
+-	PvzpDrawString(g, aCheatLabel, mFromGameSelector ? 282 : 302,
++	PvzpDrawString(g, aCheatLabel, mFromGameSelector ? 282 : 283,
+ 		mFromGameSelector ? kAboutLinkY + kCheatLinkOffsetY + aWideScreenOffset : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aCheatColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 

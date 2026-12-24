@@ -48,6 +48,43 @@ native Linux program**. No Wine, no Proton, no emulator, no mounting, no root.
 
 ---
 
+## Skin Animation edition 0.9.3
+
+A separate **PvZ Native - Skin Animation** edition adds support for the
+PVZ2PAK skin by [JiangNanGame](https://github.com/jiangnangame/PVZ2PAK):
+
+- Loads converted animation definitions and skin images, including the Dancing
+  Zombie and Backup Dancer fixes; the user has confirmed these in-game.
+- Adjusts the options layout and suppresses a conflicting loading-screen
+  overlay for the matching skin animation.
+- The prepared DEB and AppImage contain the skin, so a separate import is not
+  needed. Both still require original game assets supplied by the user.
+- Uses a separate profile so original game assets and saves are not overwritten.
+  An existing skin and the saved Skin ON/OFF choice are preserved.
+
+This edition has been exercised on Linux Mint by the user and through limited
+headless tests; complete gameplay and every distribution have not been verified.
+The ordinary launcher in this repository remains version **0.9.2**: the standard
+CI and release workflows do **not** currently build the skin edition. Its engine
+source and launcher changes are documented in [skin-animation/](skin-animation/).
+No downloadable skin-edition release is implied by this commit.
+
+PVZ2PAK's artwork and license belong to its authors, not this project's GPL;
+see its [license](https://github.com/jiangnangame/PVZ2PAK/blob/master/LICENSE-ENGLISH.md).
+Verify redistribution permissions and license terms before publishing a package
+containing the skin. No original game assets are included in this repository.
+
+### Skin Animation screenshots
+
+| Main menu | Almanac |
+|---|---|
+| [![Skin Animation main menu](docs/screenshots/skin-animation-menu.png)](docs/screenshots/skin-animation-menu.png) | [![Skin Animation Almanac](docs/screenshots/skin-animation-almanac.png)](docs/screenshots/skin-animation-almanac.png) |
+
+These user-provided screenshots document the edition; PvZ and mod artwork remain
+the property of their respective rightsholders and are not GPL-licensed.
+
+---
+
 ## Screenshots
 
 Both captures are from the same ThinkPad X270 running Linux Mint 22.3 XFCE at

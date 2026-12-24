@@ -26,6 +26,21 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
   seluruh jendela, sehingga latar menu tidak lagi menyisakan pita hitam di
   kanan dan tombol Zombatar tidak nyasar. Mode 4:3 tetap letterbox di tengah.
 
+## Skin Animation 0.9.3 — edisi terpisah
+
+- Mendukung gambar dan animasi PVZ2PAK, termasuk penyesuaian Dancing Zombie dan
+  Backup Dancer yang dikonfirmasi pengguna.
+- Memperbaiki tata letak menu Options dan overlay loading skin tertentu.
+- Menyediakan kandidat DEB dan AppImage dengan skin bawaan dan profil terpisah;
+  game asli dan asetnya tetap diperlukan. Pengaturan skin dan save yang sudah
+  ada di profil terpisah dipertahankan.
+- Nama menu aplikasi: **PvZ Native - Skin Animation**. Tambah tangkapan layar
+  menu utama dan Almanac dari pengguna.
+- Source kandidat tersedia di `skin-animation/`; workflow rilis standar masih
+  untuk launcher 0.9.2 dan belum membangun atau menerbitkan edisi ini.
+- PVZ2PAK memiliki lisensi tersendiri. Pastikan hak distribusi sebelum
+  menerbitkan paket berisi skin. Pengujian penuh semua gameplay belum dilakukan.
+
 ## [0.9.2] — 2026-11-14
 
 ### Diperbaiki — test gagal di CI karena path absolut

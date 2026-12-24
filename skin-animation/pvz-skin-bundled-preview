@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Prototype launcher: own isolated XDG profile; no writes to stable game data.
+# Research only: not packaged, not a proven gameplay-compatible release.
+set -euo pipefail
+SELF_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+BASE="$DATA_HOME/pvz-native-skin-animation-preview"
+ORIGINAL_DATA="$DATA_HOME/pvz-native"
+PREVIEW_DATA="$BASE/xdg-data/pvz-native"
+PREVIEW_CONFIG="$BASE/xdg-config/pvz-native"
+RECOVERY="$PREVIEW_DATA/skins/.skin-transaction-backup"
+DEST="$PREVIEW_DATA/skins/pvz2"
+err() { zenity --error --title='PvZ Native - Skin Animation' --width=500 --text="$*" 2>/dev/null || true; exit 1; }
+info() { zenity --info --title='PvZ Native - Skin Animation' --width=500 --text="$*" 2>/dev/null || true; }
+mkdir -p "$BASE" "$BASE/xdg-data" "$BASE/xdg-config"
+exec 9>"$BASE/session.lock"
+flock -n 9 || err 'Preview atau impor skin sedang berjalan. Tutup dahulu.'
+[ ! -L "$PREVIEW_DATA" ] && [ ! -L "$PREVIEW_CONFIG" ] || err 'Lokasi profil preview adalah symlink; dibatalkan.'
+mkdir -p "$PREVIEW_DATA" "$PREVIEW_CONFIG"
+stage=''
+cleanup() { [ -z "$stage" ] || rm -rf -- "$stage"; }
+trap cleanup EXIT
+# A pre-import can create the profile directory. Check each component rather
+# than treating the mere existence of PREVIEW_DATA as initialization complete.
+if [ ! -e "$BASE/.profile-ready" ]; then
+    if [ -d "$ORIGINAL_DATA" ] && [ -n "$(find -P "$ORIGINAL_DATA" -type l -print -quit)" ]; then
+        err 'Data game asli mengandung symbolic link; tidak disalin otomatis.'
+    fi
+    for component in assets saves; do
+        dst="$PREVIEW_DATA/$component"
+        [ ! -L "$dst" ] || err 'Komponen profil preview adalah symlink; dibatalkan.'
+        if [ ! -e "$dst" ] && [ -d "$ORIGINAL_DATA/$component" ]; then
+            stage="$(mktemp -d "$PREVIEW_DATA/.copy-${component}.XXXXXXXX")"
+            cp -a -- "$ORIGINAL_DATA/$component/." "$stage/" || err 'Gagal menyalin data ke profil terpisah.'
+            if [ "$component" = saves ] && [ -f "$stage/registry.regemu" ]; then
+                # Keep profiles/userdata, but don't inherit experimental skin
+                # flags from an unrelated profile. Original stays untouched.
+                registry_backup="$(mktemp "$stage/registry-original-copy.XXXXXXXX")"
+                mv -T -- "$stage/registry.regemu" "$registry_backup" || err 'Gagal menyiapkan pengaturan preview.'
+            fi
+            mv -T -- "$stage" "$dst" || err 'Gagal menyiapkan profil preview.'
+            stage=''
+        fi
+    done
+    # Use a fresh preview configuration, not the stable profile's settings.
+    : > "$BASE/.profile-ready"
+fi
+[ ! -L "$PREVIEW_DATA/skins" ] || err 'Folder skin preview adalah symlink; dibatalkan.'
+# Same transaction lock and exact recovery path as the experimental importer.
+# Never guess when both generations are present; leave both intact.
+recover_skin() {
+    [ ! -L "$PREVIEW_DATA/skins" ] || err 'Folder skin preview adalah symlink; dibatalkan.'
+    if [ -e "$RECOVERY" ] || [ -L "$RECOVERY" ]; then
+        [ -d "$RECOVERY" ] && [ ! -L "$RECOVERY" ] || err 'Jalur cadangan pemulihan tidak aman.'
+        if [ -e "$DEST" ] || [ -L "$DEST" ]; then
+            err "Ditemukan dua versi skin setelah impor terhenti. Keduanya dipertahankan: $DEST dan $RECOVERY. Periksa manual."
+        fi
+        mv -T -- "$RECOVERY" "$DEST" || err 'Gagal memulihkan skin lama; cadangan tidak dihapus.'
+        info 'Skin sebelumnya dipulihkan setelah impor terhenti.'
+    fi
+    [ ! -L "$DEST" ] || err 'Tujuan skin adalah symlink; dibatalkan.'
+}
+recover_skin
+# Install the packaged, pre-converted skin only if no existing skin is present.
+# Keep a user's previously imported skin and all preview saves untouched.
+BUNDLED="$SELF_DIR/../share/skin-pvz2"
+if [ ! -e "$DEST" ]; then
+    [ -d "$BUNDLED/reanim" ] && [ ! -L "$BUNDLED" ] || err 'Skin bawaan tidak ditemukan; instal ulang paket.'
+    mkdir -p "$PREVIEW_DATA/skins"
+    stage="$(mktemp -d "$PREVIEW_DATA/skins/.skin-bundled.XXXXXXXX")" || err 'Gagal menyiapkan folder skin.'
+    cp -a -- "$BUNDLED/." "$stage/" || err 'Gagal menyalin skin bawaan; cek ruang penyimpanan.'
+    mv -T -- "$stage" "$DEST" || err 'Gagal mengaktifkan skin bawaan.'
+    stage=''
+fi
+[ -d "$DEST/reanim" ] && [ ! -L "$DEST" ] && [ ! -L "$DEST/reanim" ] || err 'Folder skin tidak valid; skin lama tidak diubah.'
+# Do not let launcher fall back to a system engine if this lab's engine is missing.
+[ -x "$SELF_DIR/../lib/pvz-native/engine/pvz-portable" ] || err 'Engine eksperimen tidak ditemukan; game tidak dijalankan.'
+export XDG_DATA_HOME="$BASE/xdg-data"
+export XDG_CONFIG_HOME="$BASE/xdg-config"
+unset PVZ_ENGINE
+exec "$SELF_DIR/pvz-native" "$@"
