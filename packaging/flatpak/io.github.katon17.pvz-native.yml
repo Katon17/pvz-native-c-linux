@@ -1,0 +1,118 @@
+# Flatpak manifest for pvz-native.
+#
+# Build with ../build-flatpak.sh from the repository root, or directly:
+#   flatpak-builder --user --force-clean --repo=build/flatpak/repo \
+#       build/flatpak/files packaging/flatpak/io.github.katon17.pvz-native.yml
+#
+# The engine is built from PvZ-Portable 0.2.7 + patches/widescreen.patch, not
+# from an upstream binary. All downloaded sources are pinned by SHA-256.
+app-id: io.github.katon17.pvz-native
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: pvz-native
+separate-locales: false
+build-options:
+  no-debuginfo: true
+
+finish-args:
+  - --share=ipc
+  - --socket=x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  # Wizard aset perlu membaca ISO/ZIP/installer dan folder Steam milik user.
+  - --filesystem=home
+
+modules:
+  - name: libopenmpt
+    buildsystem: autotools
+    config-opts:
+      - --prefix=/app
+      - --disable-static
+      - --enable-shared
+      - --disable-openmpt123
+      - --disable-examples
+      - --disable-tests
+      - --disable-doxygen-doc
+      - --without-portaudio
+      - --without-portaudiocpp
+      - --without-sndfile
+      - --without-flac
+    sources:
+      - type: archive
+        url: https://lib.openmpt.org/files/libopenmpt/src/libopenmpt-0.8.11+release.autotools.tar.gz
+        sha256: 8cb9e1952fa7dc362a31cce97a6c4586de22edf042de427121a8d4919d77e724
+        strip-components: 1
+
+  - name: cabextract
+    buildsystem: autotools
+    config-opts:
+      - --prefix=/app
+      - --disable-static
+    sources:
+      - type: archive
+        url: https://www.cabextract.org.uk/cabextract-1.12.tar.gz
+        sha256: 8f39ad5f9c076b9c62c67dea4f8649e75dcc16899a2d8122ca32ba68262cb713
+        strip-components: 1
+
+  - name: pvz-portable
+    buildsystem: simple
+    build-commands:
+      - cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_PREFIX_PATH=/app
+        -DDO_FIX_BUGS=ON
+        -DOPENMPT_LIBRARY=/app/lib/libopenmpt.so
+        -DOPENMPT_INCLUDE_DIR=/app/include
+        -DOpenMPT_LIBRARY=/app/lib/libopenmpt.so
+        -DOpenMPT_INCLUDE_DIR=/app/include
+      - cmake --build build -j "${FLATPAK_BUILDER_N_JOBS:-1}"
+      - install -Dm755 build/pvz-portable /app/lib/pvz-native/engine/pvz-portable
+    sources:
+      - type: archive
+        url: https://github.com/wszqkzqk/PvZ-Portable/archive/refs/tags/0.2.7.tar.gz
+        sha256: 7ee5398d772df1aa3453e762b5e43457700793ec0bc12b7c885875f792c85675
+        strip-components: 1
+      - type: patch
+        path: ../../patches/widescreen.patch
+        options:
+          - --fuzz=3
+
+  - name: pvz-native
+    buildsystem: simple
+    build-commands:
+      - make -C src CFLAGS='-O2 -Werror -std=gnu11 -Wall -Wextra -Wno-unused-parameter -DPVZ_ENGINE_DEFAULT=\"/app/lib/pvz-native/engine/pvz-portable\"'
+      - install -Dm755 src/pvz-native /app/bin/pvz-native-bin
+      - install -Dm755 packaging/flatpak/pvz-native-wrapper.sh /app/bin/pvz-native
+      - install -Dm644 VERSION /app/lib/pvz-native/VERSION
+      - install -Dm644 packaging/flatpak/io.github.katon17.pvz-native.desktop
+        /app/share/applications/io.github.katon17.pvz-native.desktop
+      - install -Dm644 packaging/flatpak/io.github.katon17.pvz-native.metainfo.xml
+        /app/share/metainfo/io.github.katon17.pvz-native.metainfo.xml
+      - install -Dm644 icons/pvz-native-128.png
+        /app/share/icons/hicolor/128x128/apps/io.github.katon17.pvz-native.png
+      - install -Dm644 icons/pvz-native-256.png
+        /app/share/icons/hicolor/256x256/apps/io.github.katon17.pvz-native.png
+      - install -Dm644 icons/pvz-native-512.png
+        /app/share/icons/hicolor/512x512/apps/io.github.katon17.pvz-native.png
+    sources:
+      - type: dir
+        path: ../../src
+        dest: src
+        skip:
+          - '*.o'
+          - pvz-native
+      - type: dir
+        path: ../../icons
+        dest: icons
+      - type: dir
+        path: .
+        dest: packaging/flatpak
+        skip:
+          - '*.yml'
+      - type: file
+        path: ../../VERSION
+      - type: file
+        path: ../../LICENSE
+      - type: file
+        path: ../../NOTICE

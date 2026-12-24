@@ -188,6 +188,29 @@ Verify a download before installing:
 sha256sum -c pvz-native_0.9.2_amd64.deb.sha256
 ```
 
+### Flatpak (any distro)
+
+A self-contained Flatpak bundle is available for any distro with Flatpak. The
+launcher, patched engine (PvZ-Portable 0.2.7 + widescreen patch), libopenmpt,
+and cabextract are all built from pinned sources; game assets are still not
+included.
+
+```bash
+flatpak install --user ./pvz-native-0.9.2-x86_64.flatpak
+flatpak run io.github.katon17.pvz-native
+```
+
+The bundle requires `org.freedesktop.Platform//26.08` from Flathub and points
+Flatpak at Flathub so the runtime can be installed if missing. The first run
+opens the setup wizard. The sandbox is granted `--filesystem=home` so the
+wizard can read your ISO, ZIP, installer, or Steam folder.
+
+To build the bundle yourself, see
+[docs/BUILDING.md](docs/BUILDING.md) section 9. Flatpak user data stays inside
+the sandbox: `~/.var/app/io.github.katon17.pvz-native/data/pvz-native/` for
+assets, saves, and logs, and
+`~/.var/app/io.github.katon17.pvz-native/config/pvz-native/` for settings.
+
 ### Where things live
 
 | What | Path |
@@ -280,6 +303,9 @@ cd /path/to/pvz-native-linux-c
 
 # Alternative for Arch/non-Debian distros: a single AppImage file
 ./build-appimage.sh                # -> release/pvz-native-<ver>-x86_64.AppImage
+
+# Flatpak bundle (all distros; needs flatpak + flatpak-builder)
+./build-flatpak.sh                 # -> release/pvz-native-<ver>-x86_64.flatpak
 ```
 
 `-DJPEG_LIBRARY=<path to libjpeg.a>` is the only incantation that works;

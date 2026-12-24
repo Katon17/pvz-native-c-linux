@@ -378,3 +378,69 @@ di luar AppImage — aman saat berkas AppImage diganti versi baru.
 Catatan portabilitas: AppImage yang membundel GTK3 memakai pustaka dari distro
 pembuatnya. Dibangun di Arch rolling, ia cocok untuk Arch/CachyOS saat itu; untuk
 mesin yang lebih tua, build ulang di distro target atau pakai `--no-bundle-gtk`.
+
+---
+
+## 9. Flatpak
+
+Manifest Flatpak ada di
+`packaging/flatpak/io.github.katon17.pvz-native.yml`. Semuanya dibangun dari
+sumber: libopenmpt 0.8.11, cabextract 1.12, PvZ-Portable 0.2.7 dengan
+`patches/widescreen.patch`, dan launcher C. Semua arsip sumber dipin SHA-256 di
+manifest, dan aset game tidak pernah ikut dikemas.
+
+### Dependensi
+
+Di Arch/CachyOS:
+
+```bash
+sudo pacman -S --needed flatpak flatpak-builder
+flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
+```
+
+Di Debian/Ubuntu: `sudo apt install flatpak flatpak-builder`, lalu tambahkan
+Flathub dan pasang runtime/SDK yang sama.
+
+### Membuat Flatpak
+
+```bash
+./build-flatpak.sh            # -> release/pvz-native-<versi>-x86_64.flatpak
+./build-flatpak.sh --jobs 2   # build paralel bila RAM mesin cukup
+./build-flatpak.sh --install  # sekalian pasang untuk pengguna saat ini
+```
+
+Skrip menjalankan `flatpak-builder --user` dengan `--disable-rofiles-fuse`
+(bisa jalan tanpa FUSE), memeriksa penanda strings widescreen/Cheats di engine
+(pemeriksaan wajib yang sama bisa dijalankan sendiri lewat
+`--check-engine FILE`), menolak build yang berisi `main.pak`, `LawnStrings*`,
+atau `properties/`, lalu mengekspor bundle satu berkas beserta `.sha256`. Semua
+arsip sumber dipin SHA-256 di manifest, jadi `flatpak-builder` menolak unduhan
+yang checksum-nya tidak cocok.
+
+| Flag | Efek |
+|---|---|
+| `--install` | Pasang bundle hasil build untuk pengguna saat ini |
+| `--jobs N` | Job kompilasi paralel (default 1; libopenmpt rakus memori) |
+| `--version X.Y.Z` | Timpa versi dari file `VERSION` |
+| `--out DIR` | Tulis artefak ke direktori lain |
+| `--check-engine FILE` | Hanya verifikasi penanda strings patch wajib pada biner engine |
+
+### Menjalankan dan tata letak
+
+```bash
+flatpak install --user release/pvz-native-0.9.2-x86_64.flatpak
+flatpak run io.github.katon17.pvz-native
+```
+
+Pembungkus di `/app/bin/pvz-native` memasang `SDL_VIDEODRIVER=x11` bila
+`DISPLAY` tersedia (workaround XWayland yang sama dengan AppRun AppImage), lalu
+menjalankan `/app/bin/pvz-native-bin`. Engine berada di
+`/app/lib/pvz-native/engine/pvz-portable`; launcher dikompilasi dengan
+`PVZ_ENGINE_DEFAULT` yang menunjuk ke sana.
+
+Data pengguna Flatpak berada di
+`~/.var/app/io.github.katon17.pvz-native/data/pvz-native/` (aset, save, log)
+dan `~/.var/app/io.github.katon17.pvz-native/config/pvz-native/`
+(pengaturan). Manifest meminta `--filesystem=home` supaya wizard setup bisa
+membaca berkas game dari home directory.

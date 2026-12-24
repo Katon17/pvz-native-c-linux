@@ -21,6 +21,27 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
   untuk penanda engine ber-patch kini wajib; build berhenti bila `strings`
   tidak tersedia atau penanda tidak lengkap.
 
+### Ditambahkan — Flatpak
+- Manifest `packaging/flatpak/io.github.katon17.pvz-native.yml` membangun
+  launcher, engine PvZ-Portable 0.2.7 + `patches/widescreen.patch`,
+  libopenmpt 0.8.11, dan cabextract 1.12 dari sumber yang dipin SHA-256.
+  Runtime `org.freedesktop.Platform//26.08`; aset game tidak pernah dikemas.
+- `build-flatpak.sh`: build + ekspor bundle
+  `pvz-native-<versi>-x86_64.flatpak` beserta `.sha256`, dengan pemeriksaan
+  wajib penanda strings engine ber-patch dan penolakan aset game. Opsi
+  `--install`, `--jobs`, `--version`, `--out`, `--check-engine`. CI ikut
+  membangun bundle Flatpak, menguji penolakan engine tanpa patch, dan
+  memverifikasi SHA-256 sumber PvZ-Portable yang diunduh di semua job build.
+- Launcher Flatpak dikompilasi dengan `PVZ_ENGINE_DEFAULT` menunjuk ke
+  `/app/lib/pvz-native/engine/pvz-portable`; `src/pvznative.h` kini membungkus
+  macro itu dengan `#ifndef` tanpa mengubah default `.deb`/AppImage. Pembungkus
+  `/app/bin/pvz-native` memaksa `SDL_VIDEODRIVER=x11` saat `DISPLAY` tersedia,
+  sama seperti AppRun AppImage.
+- Entri desktop dan metainfo AppStream untuk ID
+  `io.github.katon17.pvz-native`, dengan akses `--filesystem=home` agar wizard
+  bisa membaca ISO/ZIP/installer/folder Steam.
+- `docs/BUILDING.{id,}.md` bagian 9 dan README bagian Flatpak.
+
 ### Diperbaiki — tampilan 16:9
 - `patches/widescreen.patch`: mode 16:9 kini merentangkan kanvas 800×600 ke
   seluruh jendela, sehingga latar menu tidak lagi menyisakan pita hitam di

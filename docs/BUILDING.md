@@ -374,3 +374,69 @@ outside the AppImage — safe when the AppImage is replaced.
 Portability note: a GTK3-bundling AppImage uses libraries from the distro that
 built it. Built on Arch rolling, it matches Arch/CachyOS at that point in time;
 for older machines, rebuild on the target distro or use `--no-bundle-gtk`.
+
+---
+
+## 9. Flatpak
+
+The Flatpak manifest is
+`packaging/flatpak/io.github.katon17.pvz-native.yml`. It builds everything from
+source: libopenmpt 0.8.11, cabextract 1.12, PvZ-Portable 0.2.7 with
+`patches/widescreen.patch`, and the C launcher. Every source archive is pinned
+by SHA-256 in the manifest, and game assets are never bundled.
+
+### Dependencies
+
+On Arch/CachyOS:
+
+```bash
+sudo pacman -S --needed flatpak flatpak-builder
+flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
+```
+
+On Debian/Ubuntu: `sudo apt install flatpak flatpak-builder`, then add Flathub
+and install the same runtime/SDK.
+
+### Building the Flatpak
+
+```bash
+./build-flatpak.sh            # -> release/pvz-native-<version>-x86_64.flatpak
+./build-flatpak.sh --jobs 2   # parallel build if the machine has enough RAM
+./build-flatpak.sh --install  # also install for the current user
+```
+
+The script runs `flatpak-builder --user` with `--disable-rofiles-fuse` (works
+without FUSE), checks that the engine contains the widescreen/Cheats string
+markers (the same mandatory check can be run alone with `--check-engine FILE`),
+rejects any build containing `main.pak`, `LawnStrings*`, or `properties/`, and
+exports a single-file bundle plus `.sha256`. Every source archive is pinned by
+SHA-256 in the manifest, so `flatpak-builder` rejects a download whose checksum
+does not match.
+
+| Flag | Effect |
+|---|---|
+| `--install` | Install the resulting bundle for the current user |
+| `--jobs N` | Parallel compile jobs (default 1; libopenmpt is memory-hungry) |
+| `--version X.Y.Z` | Override the version from `VERSION` |
+| `--out DIR` | Write artifacts elsewhere |
+| `--check-engine FILE` | Only verify the mandatory patch string markers on an engine binary |
+
+### Running and layout
+
+```bash
+flatpak install --user release/pvz-native-0.9.2-x86_64.flatpak
+flatpak run io.github.katon17.pvz-native
+```
+
+The wrapper at `/app/bin/pvz-native` sets `SDL_VIDEODRIVER=x11` when `DISPLAY`
+is available (the same XWayland workaround as the AppImage AppRun) and then
+execs `/app/bin/pvz-native-bin`. The engine lives at
+`/app/lib/pvz-native/engine/pvz-portable`; the launcher is compiled with
+`PVZ_ENGINE_DEFAULT` pointing there.
+
+Flatpak user data lives under
+`~/.var/app/io.github.katon17.pvz-native/data/pvz-native/` (assets, saves,
+logs) and `~/.var/app/io.github.katon17.pvz-native/config/pvz-native/`
+(settings). The manifest requests `--filesystem=home` so the setup wizard can
+read game files from your home directory.

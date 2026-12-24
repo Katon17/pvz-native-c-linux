@@ -3,6 +3,7 @@ release/
 *.deb
 build/
 dist/
+.flatpak-builder/
 
 # Biner engine: dibangun, tidak di-commit.
 # Cara membangunnya: docs/BUILDING.md bagian 3.
