@@ -75,6 +75,22 @@ Karya dan lisensi PVZ2PAK milik pembuatnya, bukan GPL proyek ini; lihat
 Pastikan izin distribusi dan ketentuan lisensi sebelum memublikasikan paket
 berisi skin. Aset game asli tidak disertakan di repository ini.
 
+## Preview Sunlight & Moonlight 0.9.4
+
+Edisi eksperimen terpisah menambahkan sinar hangat dan perkiraan bayangan animasi
+pada siang hari, serta sinar bulan biru pada malam hari. Pengguna telah mencoba
+permainan siang dan malam di Linux Mint; performa dan seluruh distro belum diuji.
+Skin disertakan, aset game asli tetap disediakan pengguna, dan profilnya terpisah.
+Efek dapat dimatikan dengan `PVZ_SUNLIGHT_PREVIEW=0`. Patch dan catatan build ada
+di [skin-animation/sunlight](skin-animation/sunlight/).
+
+| Sinar matahari | Sinar bulan |
+|---|---|
+| [![Sinar matahari](docs/screenshots/sunlight-day.jpg)](docs/screenshots/sunlight-day.jpg) | [![Sinar bulan](docs/screenshots/sunlight-night.jpg)](docs/screenshots/sunlight-night.jpg) |
+
+Screenshot diberikan pengguna; karya seni PvZ dan mod tetap milik pemegang hak
+masing-masing dan tidak berlisensi GPL.
+
 ### Tangkapan layar Skin Animation
 
 | Menu utama | Almanac |

@@ -1,0 +1,11 @@
+--- a/src/pvznative.h
++++ b/src/pvznative.h
+@@ -17,7 +17,7 @@
+ #define PVZ_APP_NAME "pvz-native"
+ #define PVZ_VERSION   "0.9.2"
+ 
+-#define PVZ_ENGINE_DEFAULT "/usr/lib/" PVZ_APP_NAME "/engine/pvz-portable"
++#define PVZ_ENGINE_DEFAULT "/app/lib/pvz-native/engine/pvz-portable"
+ 
+ /* Ukuran file wajib untuk main.pak (lihat DESIGN di docs/ARCHITECTURE.md). */
+ #define PAK_MAGIC          0xBAC04AC0u

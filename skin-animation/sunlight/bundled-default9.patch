@@ -1,0 +1,22 @@
+--- a/src/LawnApp.cpp
++++ b/src/LawnApp.cpp
+@@ -328,7 +328,7 @@
+ 
+ 	// Experimental skin uses a separate user-provided directory. Never mutate
+ 	// main.pak. Set only at startup so textures cannot change during gameplay.
+-	int aSkinValue = 0;
++	int aSkinValue = 1; // Bundled edition: ON only when no saved preference exists.
+ 	RegistryReadInteger("PVZ2SkinEnabled", &aSkinValue);
+ 	auto aSkinPath = std::filesystem::path(Sexy::GetAppDataPath("../skins/pvz2")).lexically_normal();
+ 	std::error_code aError;
+--- a/src/Lawn/Widget/NewOptionsDialog.cpp
++++ b/src/Lawn/Widget/NewOptionsDialog.cpp
+@@ -88,7 +88,7 @@
+ {
+ 	mApp = theApp;
+ 	mFromGameSelector = theFromGameSelector;
+-	int aSkinValue = 0;
++	int aSkinValue = 1; // Bundled edition: ON only when no saved preference exists.
+ 	mApp->RegistryReadInteger("PVZ2SkinEnabled", &aSkinValue);
+ 	mSkinEnabled = aSkinValue != 0;
+ 	SetButtonTextColor(Color(255, 255, 100));

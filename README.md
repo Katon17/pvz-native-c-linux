@@ -74,6 +74,22 @@ see its [license](https://github.com/jiangnangame/PVZ2PAK/blob/master/LICENSE-EN
 Verify redistribution permissions and license terms before publishing a package
 containing the skin. No original game assets are included in this repository.
 
+## Sunlight & Moonlight preview 0.9.4
+
+An experimental, separate edition adds warm rays and approximate animated
+shadows by day, with blue moonlight at night. The user has exercised day and
+night gameplay on Linux Mint; performance and all distributions are not verified.
+It retains the bundled skin, requires your own original game assets, and uses a
+separate profile. The effects can be disabled with `PVZ_SUNLIGHT_PREVIEW=0`.
+Source patches and build notes are available in [skin-animation/sunlight](skin-animation/sunlight/).
+
+| Daytime sunlight | Nighttime moonlight |
+|---|---|
+| [![Daytime sunlight](docs/screenshots/sunlight-day.jpg)](docs/screenshots/sunlight-day.jpg) | [![Nighttime moonlight](docs/screenshots/sunlight-night.jpg)](docs/screenshots/sunlight-night.jpg) |
+
+These are user-provided gameplay screenshots; PvZ and mod artwork remain the
+property of their respective rightsholders and are not GPL-licensed.
+
 ### Skin Animation screenshots
 
 | Main menu | Almanac |

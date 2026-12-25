@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=PvZ Native - Sunlight Preview
+Comment=Experimental sunlight and moonlight effects
+Exec=pvz-sunlight-flatpak
+Icon=io.github.katon17.PvzNativeSunlight
+Terminal=false
+Categories=Game;

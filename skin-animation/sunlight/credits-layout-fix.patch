@@ -1,0 +1,72 @@
+--- a/src/Lawn/Widget/NewOptionsDialog.cpp
++++ b/src/Lawn/Widget/NewOptionsDialog.cpp
+@@ -94,7 +94,7 @@
+ 	SetButtonTextColor(Color(255, 255, 100));
+ 	mAlmanacButton = OptionsButton(NewOptionsDialog::NewOptionsDialog_Almanac, this, "[VIEW_ALMANAC_BUTTON]", !theFromGameSelector);
+ 	mRestartButton = OptionsButton(NewOptionsDialog::NewOptionsDialog_Restart, this, "[RESTART_LEVEL]", !theFromGameSelector);
+-	mBackToMainButton = OptionsButton(NewOptionsDialog::NewOptionsDialog_MainMenu, this, "[MAIN_MENU_BUTTON]", !theFromGameSelector);
++	mBackToMainButton = OptionsButton(NewOptionsDialog::NewOptionsDialog_MainMenu, this, "[MAIN_MENU_BUTTON]", true);
+ 
+ 	mBackToGameButton = MakeNewButton(
+ 		Dialog::ID_OK,
+@@ -234,17 +234,17 @@
+ 		mHardwareAccelerationCheckbox->mY += 15;
+ 		mFullscreenCheckbox->mY += 20;
+ 		mWidescreenCheckbox->mY += 25;
++		// The post-adventure Credits button must fit below the link row.
++		mBackToMainButton->Resize(107, 330, 209, 25);
+ 	}
+ 
+ 	// Area klik tautan "Tentang" (label digambar rata kanan di kAboutLinkY).
+-	int aLinkY = kAboutLinkY + (mFromGameSelector ? kAboutLinkOffsetSelector : 0);
+ 	if (mFromGameSelector)
+ 	{
+-		// Center Skin above a separate About / Cheats row. The bounds follow
+-		// the visible labels, and never overlap each other.
+-		mSkinLinkRect = Sexy::Rect(155, aLinkY - 12, 110, 24);
+-		mAboutLinkRect = Sexy::Rect(102, aLinkY + kCheatLinkOffsetY - 12, 115, 24);
+-		mCheatLinkRect = Sexy::Rect(225, aLinkY + kCheatLinkOffsetY - 12, 115, 24);
++		// One clickable row leaves room below for the compact Credits button.
++		mSkinLinkRect = Sexy::Rect(110, kSelectorLinkY - 12, 64, 20);
++		mAboutLinkRect = Sexy::Rect(175, kSelectorLinkY - 12, 72, 20);
++		mCheatLinkRect = Sexy::Rect(248, kSelectorLinkY - 12, 70, 20);
+ 	}
+ 	else
+ 	{
+@@ -300,19 +300,19 @@
+ 
+ 	// The setting is a preference; loaded textures change only after restart.
+ 	Sexy::Color aSkinColor = mSkinHover ? Sexy::Color(150, 210, 120) : Sexy::Color(120, 160, 105);
+-	PvzpDrawString(g, mSkinEnabled ? "Skin: ON" : "Skin: OFF", mFromGameSelector ? 210 : 142,
+-		mFromGameSelector ? kAboutLinkY + aWideScreenOffset : kInGameLinkY,
++	PvzpDrawString(g, mSkinEnabled ? "Skin: ON" : "Skin: OFF", 142,
++		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aSkinColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+ 	Sexy::Color aLinkColor = mAboutHover ? Sexy::Color(150, 210, 120) : Sexy::Color(120, 160, 105);
+-	PvzpDrawString(g, mFromGameSelector ? "Tentang / About" : "Tentang", mFromGameSelector ? 160 : 211,
+-		mFromGameSelector ? kAboutLinkY + aWideScreenOffset + kCheatLinkOffsetY : kInGameLinkY,
++	PvzpDrawString(g, "Tentang", 211,
++		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aLinkColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+ 	Sexy::Color aCheatColor = mCheatHover ? Sexy::Color(230, 150, 110) : Sexy::Color(178, 118, 92);
+-	const char* aCheatLabel = AnyCheatActive() ? (mFromGameSelector ? "Cheats (ON)" : "Cheat: ON") : "Cheats";
+-	PvzpDrawString(g, aCheatLabel, mFromGameSelector ? 282 : 283,
+-		mFromGameSelector ? kAboutLinkY + kCheatLinkOffsetY + aWideScreenOffset : kInGameLinkY,
++	const char* aCheatLabel = AnyCheatActive() ? "Cheat: ON" : "Cheats";
++	PvzpDrawString(g, aCheatLabel, 283,
++		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aCheatColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+ 	// Widget anak (slider, checkbox, tombol) digambar SETELAH Draw() induk,
+--- a/src/Lawn/Widget/NewOptionsDialog.h
++++ b/src/Lawn/Widget/NewOptionsDialog.h
+@@ -66,6 +66,7 @@
+ 	// saat dialog dibuka dari pemilih level), dan masih di atas tombol OK.
+ 	static constexpr int kAboutLinkY = 300;
+ 	static constexpr int kInGameLinkY = 274;
++	static constexpr int kSelectorLinkY = 309;
+ 	static constexpr int kAboutLinkOffsetSelector = 25;
+ 	static constexpr int kAboutPanelX = 30;
+ 	static constexpr int kAboutPanelY = 74;

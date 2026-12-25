@@ -1,0 +1,80 @@
+app-id: io.github.katon17.PvzNativeSunlight
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: pvz-sunlight-flatpak
+separate-locales: false
+finish-args:
+  - --share=ipc
+  - --socket=x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  # Launcher wizard needs to browse the user's game assets. Broad rw access.
+  - --filesystem=home
+modules:
+  - name: libjpeg-turbo-jpeg8
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DENABLE_SHARED=ON
+      - -DENABLE_STATIC=OFF
+      - -DWITH_JPEG8=ON
+      - -DWITH_SIMD=OFF
+    sources:
+      - type: archive
+        url: https://github.com/libjpeg-turbo/libjpeg-turbo/archive/refs/tags/3.0.2.tar.gz
+        sha256: 29f2197345aafe1dcaadc8b055e4cbec9f35aad2a318d61ea081f835af2eebe9
+  - name: libopenmpt
+    buildsystem: autotools
+    config-opts:
+      - --prefix=/app
+      - --disable-static
+      - --enable-shared
+      - --disable-openmpt123
+      - --disable-examples
+      - --disable-tests
+      - --disable-doxygen-doc
+      - --without-portaudio
+      - --without-portaudiocpp
+      - --without-sndfile
+      - --without-flac
+    sources:
+      - type: archive
+        url: https://lib.openmpt.org/files/libopenmpt/src/libopenmpt-0.8.11+release.autotools.tar.gz
+        sha256: 8cb9e1952fa7dc362a31cce97a6c4586de22edf042de427121a8d4919d77e724
+        strip-components: 1
+  - name: cabextract
+    buildsystem: autotools
+    config-opts: [--prefix=/app, --disable-static]
+    post-install:
+      - install -Dm644 COPYING /app/share/doc/cabextract/COPYING
+      - install -Dm644 README /app/share/doc/cabextract/README
+    sources:
+      - type: archive
+        url: https://deb.debian.org/debian/pool/main/c/cabextract/cabextract_1.11.orig.tar.gz
+        sha256: b5546db1155e4c718ff3d4b278573604f30dd64c3c5bfd4657cd089b823a3ac6
+        strip-components: 1
+  - name: pvz-skin-animation
+    buildsystem: simple
+    build-commands:
+      - make -C input/launcher-src CFLAGS="-O2 -Werror -std=gnu11 -Wall -Wextra -Wno-unused-parameter"
+      - install -Dm755 input/launcher-src/pvz-native /app/bin/pvz-native
+      - install -Dm755 input/bin/pvz-skin-animation-preview /app/bin/pvz-skin-animation-preview
+      - install -Dm755 input/lib/pvz-native/engine/pvz-portable /app/lib/pvz-native/engine/pvz-portable
+      - mkdir -p /app/share/skin-pvz2
+      - cp -a input/share/skin-pvz2/. /app/share/skin-pvz2/
+      - install -Dm755 pvz-sunlight-flatpak /app/bin/pvz-sunlight-flatpak
+      - install -Dm644 io.github.katon17.PvzNativeSunlight.desktop /app/share/applications/io.github.katon17.PvzNativeSunlight.desktop
+      - install -Dm644 icon.png /app/share/icons/hicolor/256x256/apps/io.github.katon17.PvzNativeSunlight.png
+      - mkdir -p /app/share/doc/pvz-native-sunlight-preview
+      - cp -a input/doc/. /app/share/doc/pvz-native-sunlight-preview/
+    sources:
+      - type: dir
+        path: input
+        dest: input
+      - type: file
+        path: pvz-sunlight-flatpak
+      - type: file
+        path: io.github.katon17.PvzNativeSunlight.desktop
+      - type: file
+        path: icon.png
