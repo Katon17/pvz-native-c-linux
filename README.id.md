@@ -75,6 +75,27 @@ Karya dan lisensi PVZ2PAK milik pembuatnya, bukan GPL proyek ini; lihat
 Pastikan izin distribusi dan ketentuan lisensi sebelum memublikasikan paket
 berisi skin. Aset game asli tidak disertakan di repository ini.
 
+## PvZ Native 0.9.6 — Cuaca Dinamis
+
+Edisi 0.9.6 menambahkan pergantian kondisi siang dan malam: cerah, mendung,
+hujan, badai, petir, dan kabut klasik PvZ. Cuaca dipilih sekitar setiap 30 detik
+pada laju permainan normal. Kondisi siang dibuat lebih sering, sedangkan badai
+gelap gulita tetap jarang. Tanaman dan zombie dapat tampil di depan papan kartu.
+Kabut dapat memengaruhi visibilitas permainan.
+
+| Atap saat cerah | Hujan dan kabut di atap |
+|---|---|
+| [![Atap saat cerah](docs/screenshots/weather-roof-sunny.jpg)](docs/screenshots/weather-roof-sunny.jpg) | [![Hujan dan kabut](docs/screenshots/weather-roof-rain-fog.jpg)](docs/screenshots/weather-roof-rain-fog.jpg) |
+
+Tangkapan gameplay diberikan oleh pengguna. Karya PvZ dan mod tetap milik
+pemegang hak masing-masing, bukan aset proyek berlisensi GPL. Aset game asli
+tetap disediakan pemain. Paket DEB, AppImage, dan Flatpak sudah disiapkan secara
+terpisah; commit source ini tidak otomatis menerbitkan aset release untuk diunduh.
+Pengguna telah mencoba edisi ini, tetapi gameplay lengkap, audio, GPU, dan semua
+distribusi belum terverifikasi. Kilatan petir dapat memengaruhi pemain
+fotosensitif. Detail build dan profil: [weather-0.9.6](weather-0.9.6/README.md).
+CI standar masih membangun launcher biasa, bukan edisi ini.
+
 ## Preview Sunlight & Moonlight 0.9.4
 
 Edisi eksperimen terpisah menambahkan sinar hangat dan perkiraan bayangan animasi

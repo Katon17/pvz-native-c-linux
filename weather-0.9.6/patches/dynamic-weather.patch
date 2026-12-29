@@ -1,0 +1,390 @@
+--- a/src/Lawn/Board.cpp
++++ b/src/Lawn/Board.cpp
+@@ -29,7 +29,7 @@
+ #include "BoardInclude.h"
+ #include "LawnCommon.h"
+ #include "LightingProfiles.h"
+-#include "WeatherStormState.h"
++#include "DynamicWeatherState.h"
+ #include "graphics/GLInterface.h"
+ #include "graphics/GLImage.h"
+ #include "System/Music.h"
+@@ -77,41 +77,37 @@
+ 
+ namespace {
+ // Runtime-only, not in Board's raw legacy save layout. PvZ has one board.
+-WeatherStormState gWeatherStorm;
++DynamicWeatherState gDynamicWeather;
+ const Board* gWeatherOwner = nullptr;
+ bool gWeatherOwnsRainAudio = false;
+ 
+-bool WeatherRainEnabled(const Board* board)
++bool DynamicWeatherEnabled(const Board* board)
+ {
+-    const char* rain = std::getenv("PVZ_RAIN_PREVIEW");
+-    return rain && std::strcmp(rain, "1") == 0 && board->mApp &&
+-        board->mApp->mGameScene == GameScenes::SCENE_PLAYING &&
++    // Outdoor adventure lawns only; indoor gardens and aquarium are excluded.
++    return board->mApp && board->mApp->mGameScene == GameScenes::SCENE_PLAYING &&
+         board->mBackground >= BACKGROUND_1_DAY && board->mBackground <= BACKGROUND_6_BOSS;
+ }
+-
+-void UpdateWeatherStorm(Board* board)
++void UpdateDynamicWeather(Board* board)
+ {
+-    if (gWeatherOwner != board) { gWeatherOwner=board; gWeatherStorm.Reset(); gWeatherOwnsRainAudio=false; }
+-    const bool enabled = WeatherRainEnabled(board);
++    if (gWeatherOwner != board) {
++        gWeatherOwner=board;
++        gDynamicWeather.Reset(SDL_GetTicks(), board->StageIsNight());
++        gWeatherOwnsRainAudio=false;
++    }
+     auto* app = board->mApp;
+-    const bool nativeWeather = app->IsStormyNightLevel() ||
++    const bool enabled = DynamicWeatherEnabled(board);
++    const bool nativeStorm = app->IsStormyNightLevel() ||
+         app->mGameMode == GameMode::GAMEMODE_CHALLENGE_RAINING_SEEDS;
+-    if (!enabled) {
+-        if (gWeatherOwnsRainAudio && app->mSoundSystem && app->mSoundManager) {
+-            app->mSoundSystem->StopFoley(FoleyType::FOLEY_RAIN);
+-            gWeatherOwnsRainAudio=false;
+-        }
+-        gWeatherStorm.Tick(false, false);
+-        return;
++    bool thunder = enabled && gDynamicWeather.Tick(board->mPaused, nativeStorm);
++    if ((!enabled || gDynamicWeather.rain < 0.01f || nativeStorm) && gWeatherOwnsRainAudio && app->mSoundSystem) {
++        app->mSoundSystem->StopFoley(FoleyType::FOLEY_RAIN); gWeatherOwnsRainAudio=false;
+     }
+-    // Native storm modes already manage their own rain and thunder.
+-    if (!board->mPaused && !nativeWeather && !gWeatherOwnsRainAudio &&
+-        app->mSoundSystem && app->mSoundManager && !app->mMuteSoundsForCutscene &&
++    if (enabled && gDynamicWeather.rain > 0.05f && !nativeStorm && !board->mPaused &&
++        !gWeatherOwnsRainAudio && app->mSoundSystem && app->mSoundManager && !app->mMuteSoundsForCutscene &&
+         !app->mSoundSystem->IsFoleyPlaying(FoleyType::FOLEY_RAIN)) {
+         app->PlayFoley(FoleyType::FOLEY_RAIN);
+         gWeatherOwnsRainAudio=app->mSoundSystem->IsFoleyPlaying(FoleyType::FOLEY_RAIN);
+     }
+-    const bool thunder = gWeatherStorm.Tick(!nativeWeather, board->mPaused);
+     if (thunder && app->mSoundSystem && app->mSoundManager && !app->mMuteSoundsForCutscene)
+         app->PlayFoleyPitch(FoleyType::FOLEY_THUNDER, 0.0f);
+ }
+@@ -119,8 +115,8 @@
+ 
+ Board::Board(LawnApp* theApp)
+ {
+-	gWeatherOwner = this;
+-	gWeatherStorm.Reset();
++	gWeatherOwner = nullptr;
++	gDynamicWeather.Reset(SDL_GetTicks(), false);
+ 	gWeatherOwnsRainAudio = false;
+ 	mApp = theApp;
+ 	mApp->mBoard = this;
+@@ -301,7 +297,7 @@
+ 		mChallenge->TreeOfWisdomLeave();
+ 
+ 	mApp->mSoundSystem->StopFoley(FoleyType::FOLEY_RAIN);
+-	if (gWeatherOwner == this) { gWeatherOwner=nullptr; gWeatherOwnsRainAudio=false; gWeatherStorm.Reset(); }
++	if (gWeatherOwner == this) { gWeatherOwner=nullptr; gWeatherOwnsRainAudio=false; gDynamicWeather.Reset(1, false); }
+ 	mApp->mZenGarden->mBoard = nullptr;
+ 	mApp->CrazyDaveDie();
+ 	mApp->mEffectSystem->EffectSystemFreeAll();
+@@ -5762,7 +5758,7 @@
+ 	MarkDirty();
+ 
+ 	mBoardUpdateCounter++;
+-	UpdateWeatherStorm(this);
++	UpdateDynamicWeather(this);
+ 	mCutScene->Update();
+ 	UpdateMousePosition();
+ 	if (mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_ZEN_GARDEN)
+@@ -6530,7 +6526,7 @@
+ 				shade.SetColor(Color(0, 0, 0, lighting.backdropShade));
+ 				// Rain's full-screen tint replaces this daylight-only rectangle;
+ 				// otherwise its y=95 edge remains visible across the sky.
+-				if (!WeatherRainEnabled(this))
++				if (!DynamicWeatherEnabled(this))
+ 					shade.FillRect(0, 95, 800, mBackground == BACKGROUND_1_DAY ? 470 : 505);
+ 				// Re-draw animated body sprites into projected, translucent shadows.
+ 				// This is an approximate projection; not physically accurate shadow mapping.
+@@ -6576,25 +6572,19 @@
+ 			const char* sunlight = std::getenv("PVZ_SUNLIGHT_PREVIEW");
+ 			const LightingProfile lighting = GetLightingProfile(mBackground);
+ 			const bool lightEnabled = sunlight && std::strcmp(sunlight, "1") == 0 && lighting.theme >= 0;
+-			const bool rainEnabled = WeatherRainEnabled(this);
+-			if ((lightEnabled || rainEnabled) &&
+-			    mApp->mGameScene == GameScenes::SCENE_PLAYING && mApp->mGLInterface &&
+-			    g->mDestImage == mApp->mGLInterface->GetScreenImage())
+-			{
+-				// Overcast weather temporarily suppresses direct sun/moon rays. Turning
+-				// rain OFF restores the approved lighting without changing its setting.
+-				if (lightEnabled && !rainEnabled)
++			const bool dynamicEnabled = DynamicWeatherEnabled(this);
++			if ((lightEnabled || dynamicEnabled) && mApp->mGameScene == GameScenes::SCENE_PLAYING &&
++			    mApp->mGLInterface && g->mDestImage == mApp->mGLInterface->GetScreenImage())
++			{
++				if (dynamicEnabled) {
++					mApp->mGLInterface->DrawSunlightOverlay(0.0f, 0.0f, 10,
++					    gDynamicWeather.lightning.Flash(), float(gDynamicWeather.lightning.strikeNumber % 7),
++					    gDynamicWeather.Night(), gDynamicWeather.rain, gDynamicWeather.storm, StageIsNight() ? 1.0f : 0.0f);
++					DrawUIBottom(g); DrawUICoinBank(g);
++				} else if (lightEnabled) {
+ 					mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY, lighting.theme);
+-				if (rainEnabled)
+-				{
+-					// Screen coordinates avoid a visible rectangle when the board pans.
+-					mApp->mGLInterface->DrawSunlightOverlay(0.0f, 0.0f, StageIsNight() ? 9 : 8,
+-					    gWeatherStorm.Flash(), static_cast<float>(gWeatherStorm.strikeNumber % 7));
+-					// The weather pass covers the whole game view; redraw HUD above it.
+-					DrawUIBottom(g);
+-					DrawUICoinBank(g);
++					if (!StageHasFog()) DrawTopRightUI(g);
+ 				}
+-				else if (!StageHasFog()) DrawTopRightUI(g);
+ 			}
+ 			DrawUITop(g);
+ 			break;
+--- a/src/Lawn/Widget/NewOptionsDialog.h
++++ b/src/Lawn/Widget/NewOptionsDialog.h
+@@ -87,9 +87,6 @@
+ 	Sexy::Rect mSkinLinkRect;
+ 	bool mSkinHover = false;
+ 	bool mSkinEnabled = false;
+-	Sexy::Rect mRainLinkRect;
+-	bool mRainHover = false;
+-	bool mRainEnabled = true;
+ 
+ 	Sexy::Rect							mAboutLinkRect;
+ 	bool								mAboutHover = false;
+--- a/src/Lawn/Widget/NewOptionsDialog.cpp
++++ b/src/Lawn/Widget/NewOptionsDialog.cpp
+@@ -93,8 +93,6 @@
+ 	int aSkinValue = 1; // Bundled edition: ON only when no saved preference exists.
+ 	mApp->RegistryReadInteger("PVZ2SkinEnabled", &aSkinValue);
+ 	mSkinEnabled = aSkinValue != 0;
+-	const char* aRain = SDL_getenv("PVZ_RAIN_PREVIEW");
+-	mRainEnabled = aRain && std::strcmp(aRain, "1") == 0;
+ 	SetButtonTextColor(Color(255, 255, 100));
+ 	mAlmanacButton = OptionsButton(NewOptionsDialog::NewOptionsDialog_Almanac, this, "[VIEW_ALMANAC_BUTTON]", !theFromGameSelector);
+ 	mRestartButton = OptionsButton(NewOptionsDialog::NewOptionsDialog_Restart, this, "[RESTART_LEVEL]", !theFromGameSelector);
+@@ -247,7 +245,6 @@
+ 	{
+ 		// One clickable row leaves room below for the compact Credits button.
+ 		mSkinLinkRect  = Sexy::Rect(82,  kSelectorLinkY - 12, 64, 20);
+-		mRainLinkRect  = Sexy::Rect(146, kSelectorLinkY - 12, 64, 20);
+ 		mAboutLinkRect = Sexy::Rect(210, kSelectorLinkY - 12, 64, 20);
+ 		mCheatLinkRect = Sexy::Rect(274, kSelectorLinkY - 12, 64, 20);
+ 	}
+@@ -255,7 +252,6 @@
+ 	{
+ 		// One compact row above the game actions, with distinct click areas.
+ 		mSkinLinkRect  = Sexy::Rect(82,  kInGameLinkY - 12, 64, 20);
+-		mRainLinkRect  = Sexy::Rect(146, kInGameLinkY - 12, 64, 20);
+ 		mAboutLinkRect = Sexy::Rect(210, kInGameLinkY - 12, 64, 20);
+ 		mCheatLinkRect = Sexy::Rect(274, kInGameLinkY - 12, 64, 20);
+ 	}
+@@ -310,10 +306,6 @@
+ 		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aSkinColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+-	Sexy::Color aRainColor = mRainHover ? Sexy::Color(150, 210, 230) : Sexy::Color(120, 170, 200);
+-	PvzpDrawString(g, mRainEnabled ? "Rain: ON" : "Rain: OFF", 178,
+-		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
+-		FONT_DWARVENTODCRAFT12, aRainColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+ 	Sexy::Color aLinkColor = mAboutHover ? Sexy::Color(150, 210, 120) : Sexy::Color(120, 160, 105);
+ 	PvzpDrawString(g, "Tentang", 242,
+@@ -684,7 +676,6 @@
+ {
+ 	Dialog::MouseMove(theX, theY);
+ 	mSkinHover = !mAboutPanelOpen && !mCheatPanelOpen && mSkinLinkRect.Contains(theX, theY);
+-	mRainHover = !mAboutPanelOpen && !mCheatPanelOpen && mRainLinkRect.Contains(theX, theY);
+ 	mAboutHover = mAboutLinkRect.Contains(theX, theY);
+ 	mCheatHover = mCheatLinkRect.Contains(theX, theY);
+ 
+@@ -737,24 +728,6 @@
+ 		return;
+ 	}
+ 
+-	if (!mAboutPanelOpen && !mCheatPanelOpen && mRainLinkRect.Contains(theX, theY))
+-	{
+-		const bool aNewValue = !mRainEnabled;
+-		if (SDL_setenv("PVZ_RAIN_PREVIEW", aNewValue ? "1" : "0", 1) != 0)
+-		{
+-			mApp->DoDialog(Dialogs::DIALOG_INFO, true, "Rain", "Pengaturan hujan tidak dapat diubah.", "[DIALOG_BUTTON_OK]", Dialog::BUTTONS_FOOTER);
+-			return;
+-		}
+-		if (!mApp->RegistryWriteInteger("PVZRainEnabled", aNewValue ? 1 : 0))
+-		{
+-			SDL_setenv("PVZ_RAIN_PREVIEW", mRainEnabled ? "1" : "0", 1);
+-			mApp->DoDialog(Dialogs::DIALOG_INFO, true, "Rain", "Pengaturan hujan tidak dapat disimpan.", "[DIALOG_BUTTON_OK]", Dialog::BUTTONS_FOOTER);
+-			return;
+-		}
+-		mRainEnabled = aNewValue;
+-		mApp->PlaySample(SOUND_BUTTONCLICK);
+-		return;
+-	}
+ 
+ 	if (!mAboutPanelOpen && !mCheatPanelOpen && mSkinLinkRect.Contains(theX, theY))
+ 	{
+@@ -824,7 +797,7 @@
+ 	if (mAboutPanelOpen || mCheatPanelOpen)
+ 		return;
+ 
+-	if (mSkinLinkRect.Contains(theX, theY) || mRainLinkRect.Contains(theX, theY))
++	if (mSkinLinkRect.Contains(theX, theY))
+ 		return;
+ 
+ 	if (mCheatLinkRect.Contains(theX, theY))
+--- a/src/LawnApp.cpp
++++ b/src/LawnApp.cpp
+@@ -326,15 +326,6 @@
+ {
+ 	SexyApp::ReadFromRegistry();
+ 
+-	// Respect an explicit launch override; otherwise restore the weather-profile
+-	// preference, which defaults to ON for new Weather Preview profiles.
+-	if (!SDL_getenv("PVZ_RAIN_PREVIEW"))
+-	{
+-		int aRainValue = 1;
+-		RegistryReadInteger("PVZRainEnabled", &aRainValue);
+-		SDL_setenv("PVZ_RAIN_PREVIEW", aRainValue ? "1" : "0", 1);
+-	}
+-
+ 	// Experimental skin uses a separate user-provided directory. Never mutate
+ 	// main.pak. Set only at startup so textures cannot change during gameplay.
+ 	int aSkinValue = 1; // Bundled edition: ON only when no saved preference exists.
+--- a/src/SexyAppFramework/graphics/GLInterface.h
++++ b/src/SexyAppFramework/graphics/GLInterface.h
+@@ -213,7 +213,7 @@
+ 	typedef std::list<SexyMatrix3> TransformStack;
+ 	TransformStack mTransformStack;
+ 
+-	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0, float theFlash = 0.0f, float theStrikeSeed = 0.0f);
++	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0, float theFlash = 0.0f, float theStrikeSeed = 0.0f, float theNight = 0.0f, float theRain = 0.0f, float theStorm = 0.0f, float theBaseNight = 0.0f);
+ 	void BeginProjectedShadow(float theGroundY, float theOpacity = 0.25f);
+ 	void EndProjectedShadow();
+ 
+--- a/src/SexyAppFramework/graphics/GLInterface.cpp
++++ b/src/SexyAppFramework/graphics/GLInterface.cpp
+@@ -1240,7 +1240,7 @@
+     glUniform2f(gUfProjectedShadow, 0.0f, 0.0f);
+ }
+ 
+-void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme, float theFlash, float theStrikeSeed)
++void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme, float theFlash, float theStrikeSeed, float theNight, float theRain, float theStorm, float theBaseNight)
+ {
+     if (!gSunlightAttempted) { gSunlightAttempted = true; gSunlightProgram = TryLoadSunlightShader(); }
+     if (!gSunlightProgram) return;
+@@ -1255,6 +1255,10 @@
+     glUniform1i(glGetUniformLocation(gSunlightProgram, "u_lightTheme"), theTheme);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_weatherFlash"), theFlash);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_weatherSeed"), theStrikeSeed);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicNight"), theNight);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicRain"), theRain);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicStorm"), theStorm);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicBaseNight"), theBaseNight);
+     // Rain uses a translucent overcast tint; light remains additive as before.
+     glBlendFunc(GL_SRC_ALPHA, theTheme >= 8 ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE);
+     const float x0 = ox, x1 = ox + 800.0f, y0 = oy, y1 = oy + (theTheme >= 8 ? 600.0f : 565.0f);
+--- a/src/SexyAppFramework/graphics/SunlightShader.h
++++ b/src/SexyAppFramework/graphics/SunlightShader.h
+@@ -18,6 +18,10 @@
+ uniform int u_lightTheme; // 0=day, 1=night, 2=fog, 3=boss, 4..7=special, 8=rain day, 9=rain night
+ uniform float u_weatherFlash; // 0 normally; gentle, short envelope during lightning
+ uniform float u_weatherSeed;
++uniform float u_dynamicNight;
++uniform float u_dynamicRain;
++uniform float u_dynamicStorm;
++uniform float u_dynamicBaseNight;
+ float ray(float angle, float center, float width) {
+     float d = (angle - center) / width;
+     return exp(-d * d);
+@@ -82,6 +86,37 @@
+ }
+ void main() {
+     vec2 uv = v_uv;
++    if (u_lightTheme == 10) {
++        float night = clamp(u_dynamicNight, 0.0, 1.0);
++        float rain = clamp(u_dynamicRain, 0.0, 1.0);
++        float storm = clamp(u_dynamicStorm, 0.0, 1.0);
++        float t = mod(u_time, 8.0);
++        float sky = 1.0 - smoothstep(0.08, 0.52, uv.y);
++        float cloudPattern = cloudNoise(uv * vec2(4.0, 3.0) + vec2(t * 0.025, 0.0));
++        float darkness = night * 0.48;
++        float weatherDark = rain * (0.32 + 0.08 * sky + 0.08 * sky * cloudPattern) + storm * 0.05;
++        float a = clamp(darkness + weatherDark * (1.0 - darkness), 0.0, 0.82);
++        vec3 shade = mix(vec3(0.07, 0.095, 0.15), vec3(0.055, 0.075, 0.10), rain);
++        vec3 premul = shade * a;
++        // Approximate daylight on a natively dark backdrop; not a new texture.
++        float lift = clamp(u_dynamicBaseNight, 0.0, 1.0) * (1.0 - night) * (1.0 - rain * 0.6) * 0.16;
++        premul += vec3(0.84, 0.78, 0.61) * lift * (1.0 - a);
++        a += lift * (1.0 - a);
++        if (rain > 0.001) {
++            float nearRain = rainLayer(uv, t, vec2(42.0, 13.0), 3.5, 28.0, 0.12);
++            float farRain = rainLayer(uv + vec2(0.031, 0.013), t, vec2(29.0, 10.0), 5.25, 42.0, 0.08);
++            float streak = clamp(nearRain * 0.48 + farRain * 0.27 + rainSplash(uv, t) * 0.40, 0.0, 0.72) * rain;
++            vec3 water = mix(vec3(0.72, 0.78, 0.82), vec3(0.47, 0.63, 0.78), night);
++            premul += water * streak * (1.0 - a); a += streak * (1.0 - a);
++        }
++        if (u_weatherFlash > 0.0) {
++            float bolt = lightningBolt(uv, u_weatherSeed);
++            float flash = clamp(u_weatherFlash * (0.18 + bolt * 0.65), 0.0, 0.83);
++            premul += vec3(0.79, 0.85, 0.95) * flash * (1.0 - a); a += flash * (1.0 - a);
++        }
++        FRAG_OUT = vec4(premul / max(a, 0.001), a);
++        return;
++    }
+     if (u_lightTheme >= 8) {
+         // Full-frame overcast composite, with two independently moving layers
+         // and brief ground impacts. HUD is redrawn separately by the board.
+--- /dev/null
++++ b/src/Lawn/DynamicWeatherState.h
+@@ -0,0 +1,48 @@
++#ifndef PVZ_DYNAMIC_WEATHER_STATE_H
++#define PVZ_DYNAMIC_WEATHER_STATE_H
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include "WeatherStormState.h"
++// Visual-only runtime state, never stored in Board or the game's saves.
++struct DynamicWeatherState {
++    enum Weather { CLEAR, RAIN, STORM };
++    uint32_t random = 1;
++    int dayTicks = 0;
++    int untilChange = 0;
++    float rain = 0.0f, storm = 0.0f;
++    Weather target = CLEAR;
++    WeatherStormState lightning;
++    uint32_t Next() { random ^= random << 13; random ^= random >> 17; random ^= random << 5; return random; }
++    void Reset(uint32_t seed, bool night) {
++        random = seed ? seed : 0x1936u; dayTicks = night ? 20000 : 0;
++        untilChange = 12000 + int(Next() % 12001u); rain = storm = 0; target = CLEAR; lightning.Reset();
++    }
++    // Game runs at 100 fixed updates per second. Day and night each hold
++    // for three minutes with 20-second smooth transitions; weather choices
++    // happen every 2-4 minutes and fade over 20 seconds.
++    bool Tick(bool paused, bool nativeStorm) {
++        if (paused) return false;
++        dayTicks = (dayTicks + 1) % 40000;
++        if (--untilChange <= 0) {
++            unsigned choice = Next() % 100u;
++            target = choice < 48 ? CLEAR : (choice < 78 ? RAIN : STORM);
++            untilChange = 12000 + int(Next() % 12001u);
++        }
++        float rainTarget = target == CLEAR || nativeStorm ? 0.0f : 1.0f;
++        float stormTarget = target == STORM && !nativeStorm ? 1.0f : 0.0f;
++        auto approach=[](float value, float destination) {
++            const float rate = 1.0f / 2000.0f;
++            return value < destination ? std::min(destination,value+rate) : std::max(destination,value-rate);
++        };
++        rain = approach(rain,rainTarget); storm = approach(storm,stormTarget);
++        return lightning.Tick(storm > 0.5f, false);
++    }
++    float Night() const {
++        if (dayTicks < 18000) return 0.0f;
++        if (dayTicks < 20000) return 0.5f - 0.5f * std::cos((dayTicks - 18000) * (3.14159265359f / 2000.0f));
++        if (dayTicks < 38000) return 1.0f;
++        return 0.5f + 0.5f * std::cos((dayTicks - 38000) * (3.14159265359f / 2000.0f));
++    }
++};
++#endif

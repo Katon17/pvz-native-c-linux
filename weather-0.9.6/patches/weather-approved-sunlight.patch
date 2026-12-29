@@ -1,0 +1,94 @@
+--- a/src/Lawn/Board.cpp
++++ b/src/Lawn/Board.cpp
+@@ -6602,6 +6602,18 @@
+ 					    gDynamicWeather.Night(), gDynamicWeather.rain, gDynamicWeather.storm,
+ 					    StageIsNight() && mBackground != BACKGROUND_2_NIGHT && mBackground != BACKGROUND_4_FOG ? 1.0f : 0.0f,
+ 					    gDynamicWeather.fog, gDynamicWeather.clear);
++					// Reuse the approved original additive sunlight / moonlight pass.
++					// Fade it with the weather; keep it behind the HUD.
++					const float clearLight = gDynamicWeather.clear * (1.0f - gDynamicWeather.rain) *
++					    (1.0f - gDynamicWeather.storm) * (1.0f - gDynamicWeather.fog);
++					const float dayLight = clearLight * (1.0f - gDynamicWeather.Night());
++					const float moonLight = clearLight * gDynamicWeather.Night();
++					if (dayLight > 0.001f)
++					    mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY, 0,
++					        0, 0, 0, 0, 0, 0, 0, 0, dayLight);
++					if (moonLight > 0.001f)
++					    mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY, 1,
++					        0, 0, 0, 0, 0, 0, 0, 0, moonLight);
+ 					DrawUIBottom(g); DrawUICoinBank(g);
+ 				} else if (lightEnabled) {
+ 					mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY, lighting.theme);
+--- a/src/SexyAppFramework/graphics/SunlightShader.h
++++ b/src/SexyAppFramework/graphics/SunlightShader.h
+@@ -24,6 +24,7 @@
+ uniform float u_dynamicBaseNight;
+ uniform float u_dynamicFog;
+ uniform float u_dynamicClear;
++uniform float u_lightStrength;
+ float ray(float angle, float center, float width) {
+     float d = (angle - center) / width;
+     return exp(-d * d);
+@@ -109,22 +110,6 @@
+         // A moon and sparse stars distinguish night from a mere grey dimmer.
+         // Sun/moon fade in clear weather and fade out in fog, rain, storms.
+         float shine = clear * (1.0 - rain) * (1.0 - storm) * (1.0 - fog);
+-        if (shine > 0.001) {
+-            // Light originates just beyond the top-right corner, with long
+-            // visible rays below the Menu; HUD is redrawn above this pass.
+-            vec2 fromCorner = vec2((1.025 - uv.x) * 1.12, uv.y + 0.02);
+-            float distance = length(fromCorner);
+-            float angle = atan(fromCorner.x, fromCorner.y);
+-            float halo = 0.25 * exp(-4.5 * distance * distance);
+-            float beams = (ray(angle, 0.33, 0.075) + ray(angle, 0.57, 0.070) +
+-                           ray(angle, 0.82, 0.080) + ray(angle, 1.08, 0.065)) *
+-                          0.27 * (1.0 - smoothstep(0.45, 1.4, distance));
+-            float light = clamp((halo + beams) * shine, 0.0, 0.55);
+-            vec3 lightColor = mix(vec3(1.0, 0.82, 0.55), vec3(0.66, 0.80, 1.0), night);
+-            // Composite light over the darkened scene (not behind it).
+-            premul = premul * (1.0 - light) + lightColor * light;
+-            a += light * (1.0 - a);
+-        }
+         float clearNight = night * shine;
+         if (clearNight > 0.001) {
+             vec2 moonPos = vec2((uv.x - 0.85) * 1.333, uv.y - 0.10);
+@@ -214,6 +199,9 @@
+     float topFade = 1.0;
+     float bottomFade = 1.0 - smoothstep(0.90, 1.0, uv.y);
+     float alpha = clamp((beams * fieldFade + glow * mix(fieldFade, topFade, cornerMask)) * bottomFade, 0.0, 0.65);
++    // Preserve the original additive Sunlight look; strength only fades it
++    // smoothly in/out with dynamic weather.
++    alpha *= clamp(u_lightStrength, 0.0, 1.0);
+     if (u_lightTheme == 0) {
+         // Keep the previously approved daytime appearance unchanged.
+         FRAG_OUT = vec4(1.0, 0.79, 0.44, alpha);
+--- a/src/SexyAppFramework/graphics/GLInterface.h
++++ b/src/SexyAppFramework/graphics/GLInterface.h
+@@ -213,7 +213,7 @@
+ 	typedef std::list<SexyMatrix3> TransformStack;
+ 	TransformStack mTransformStack;
+ 
+-	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0, float theFlash = 0.0f, float theStrikeSeed = 0.0f, float theNight = 0.0f, float theRain = 0.0f, float theStorm = 0.0f, float theBaseNight = 0.0f, float theFog = 0.0f, float theClear = 0.0f);
++	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0, float theFlash = 0.0f, float theStrikeSeed = 0.0f, float theNight = 0.0f, float theRain = 0.0f, float theStorm = 0.0f, float theBaseNight = 0.0f, float theFog = 0.0f, float theClear = 0.0f, float theLightStrength = 1.0f);
+ 	void BeginProjectedShadow(float theGroundY, float theOpacity = 0.25f);
+ 	void EndProjectedShadow();
+ 
+--- a/src/SexyAppFramework/graphics/GLInterface.cpp
++++ b/src/SexyAppFramework/graphics/GLInterface.cpp
+@@ -1240,7 +1240,7 @@
+     glUniform2f(gUfProjectedShadow, 0.0f, 0.0f);
+ }
+ 
+-void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme, float theFlash, float theStrikeSeed, float theNight, float theRain, float theStorm, float theBaseNight, float theFog, float theClear)
++void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme, float theFlash, float theStrikeSeed, float theNight, float theRain, float theStorm, float theBaseNight, float theFog, float theClear, float theLightStrength)
+ {
+     if (!gSunlightAttempted) { gSunlightAttempted = true; gSunlightProgram = TryLoadSunlightShader(); }
+     if (!gSunlightProgram) return;
+@@ -1261,6 +1261,7 @@
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicBaseNight"), theBaseNight);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicFog"), theFog);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicClear"), theClear);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_lightStrength"), theLightStrength);
+     // Rain uses a translucent overcast tint; light remains additive as before.
+     glBlendFunc(GL_SRC_ALPHA, theTheme >= 8 ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE);
+     const float x0 = ox, x1 = ox + 800.0f, y0 = oy, y1 = oy + (theTheme >= 8 ? 600.0f : 565.0f);

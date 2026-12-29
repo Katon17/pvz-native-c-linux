@@ -1,0 +1,101 @@
+--- a/src/Lawn/Widget/NewOptionsDialog.cpp
++++ b/src/Lawn/Widget/NewOptionsDialog.cpp
+@@ -244,16 +244,16 @@
+ 	if (mFromGameSelector)
+ 	{
+ 		// One clickable row leaves room below for the compact Credits button.
+-		mSkinLinkRect  = Sexy::Rect(82,  kSelectorLinkY - 12, 64, 20);
+-		mAboutLinkRect = Sexy::Rect(210, kSelectorLinkY - 12, 64, 20);
+-		mCheatLinkRect = Sexy::Rect(274, kSelectorLinkY - 12, 64, 20);
++		mSkinLinkRect  = Sexy::Rect(80,  kSelectorLinkY - 12, 80, 20);
++		mAboutLinkRect = Sexy::Rect(165, kSelectorLinkY - 12, 90, 20);
++		mCheatLinkRect = Sexy::Rect(260, kSelectorLinkY - 12, 80, 20);
+ 	}
+ 	else
+ 	{
+ 		// One compact row above the game actions, with distinct click areas.
+-		mSkinLinkRect  = Sexy::Rect(82,  kInGameLinkY - 12, 64, 20);
+-		mAboutLinkRect = Sexy::Rect(210, kInGameLinkY - 12, 64, 20);
+-		mCheatLinkRect = Sexy::Rect(274, kInGameLinkY - 12, 64, 20);
++		mSkinLinkRect  = Sexy::Rect(80,  kInGameLinkY - 12, 80, 20);
++		mAboutLinkRect = Sexy::Rect(165, kInGameLinkY - 12, 90, 20);
++		mCheatLinkRect = Sexy::Rect(260, kInGameLinkY - 12, 80, 20);
+ 	}
+ 
+ 	if (mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_ZEN_GARDEN || mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
+@@ -300,21 +300,25 @@
+ 	PvzpDrawString(g, mApp->GetString("OPTIONS_FULL_SCREEN", "Full Screen"), aCheckboxLabelsX, 217 + aFullScreenOffset, FONT_DWARVENTODCRAFT18, aTextColor, DrawStringJustification::DS_ALIGN_RIGHT);
+ 	PvzpDrawString(g, mApp->GetString("OPTIONS_FILL_SCREEN", "Fill Screen (16:9)"), aCheckboxLabelsX, 248 + aWideScreenOffset, FONT_DWARVENTODCRAFT18, aTextColor, DrawStringJustification::DS_ALIGN_RIGHT);
+ 
++	// Link labels use dialog coordinates, matching their click regions even
++	// when the standard option labels use a custom scale.
++	Sexy::Graphics linkGraphics(*g);
++	linkGraphics.SetScale(1.0f, 1.0f, 0.0f, 0.0f);
+ 	// The setting is a preference; loaded textures change only after restart.
+ 	Sexy::Color aSkinColor = mSkinHover ? Sexy::Color(150, 210, 120) : Sexy::Color(120, 160, 105);
+-	PvzpDrawString(g, mSkinEnabled ? "Skin: ON" : "Skin: OFF", 114,
++	PvzpDrawString(&linkGraphics, mSkinEnabled ? "Skin: ON" : "Skin: OFF", 120,
+ 		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aSkinColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+ 
+ 	Sexy::Color aLinkColor = mAboutHover ? Sexy::Color(150, 210, 120) : Sexy::Color(120, 160, 105);
+-	PvzpDrawString(g, "Tentang", 242,
++	PvzpDrawString(&linkGraphics, "Tentang", 210,
+ 		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aLinkColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+ 	Sexy::Color aCheatColor = mCheatHover ? Sexy::Color(230, 150, 110) : Sexy::Color(178, 118, 92);
+ 	const char* aCheatLabel = AnyCheatActive() ? "Cheat: ON" : "Cheats";
+-	PvzpDrawString(g, aCheatLabel, 306,
++	PvzpDrawString(&linkGraphics, aCheatLabel, 300,
+ 		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aCheatColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+--- a/src/Lawn/Widget/GameSelector.cpp
++++ b/src/Lawn/Widget/GameSelector.cpp
+@@ -649,19 +649,35 @@
+ 			}
+ 		}
+ 
+-		g->SetColorizeImages(true);
+-		g->SetColor(mAdventureButton->mColors.mBkg);
+-		PvzpDrawImageCelF(g, Sexy::IMAGE_SELECTORSCREEN_LEVELNUMBERS, aTransAreaX + 486.0f, aTransAreaY + 47.f, aStage, 0);
+-		if (aSub < 10)
++		const char* aSkinDir = std::getenv("PVZ_SKIN_DIR");
++		if (aSkinDir && *aSkinDir)
+ 		{
+-			PvzpDrawImageCelF(g, Sexy::IMAGE_SELECTORSCREEN_LEVELNUMBERS, aTransSubX + 509.f, aTransSubY + 50.f, aSub, 0);
++			// The PVZ2PAK tombstone puts LEVEL much lower than the original.
++			// Keep the stage/sublevel together on its Adventure plaque.
++			std::string aLevelText = std::format("{}-{}", aStage, aSub);
++			int aX = static_cast<int>(aTransAreaX + 532.0f);
++			int aY = static_cast<int>(aTransAreaY + 133.0f);
++			PvzpDrawString(g, aLevelText, aX + 1, aY + 1, FONT_DWARVENTODCRAFT12,
++				Color(0, 0, 0), DrawStringJustification::DS_ALIGN_CENTER);
++			PvzpDrawString(g, aLevelText, aX, aY, FONT_DWARVENTODCRAFT12,
++				mAdventureButton->mColors.mBkg, DrawStringJustification::DS_ALIGN_CENTER);
+ 		}
+-		else if (aSub == 10)
++		else
+ 		{
+-			PvzpDrawImageCelF(g, Sexy::IMAGE_SELECTORSCREEN_LEVELNUMBERS, aTransSubX + 509.f, aTransSubY + 50.f, 1, 0);
+-			PvzpDrawImageCelF(g, Sexy::IMAGE_SELECTORSCREEN_LEVELNUMBERS, aTransSubX + 518.f, aTransSubY + 51.f, 0, 0);
++			g->SetColorizeImages(true);
++			g->SetColor(mAdventureButton->mColors.mBkg);
++			PvzpDrawImageCelF(g, Sexy::IMAGE_SELECTORSCREEN_LEVELNUMBERS, aTransAreaX + 486.0f, aTransAreaY + 47.f, aStage, 0);
++			if (aSub < 10)
++			{
++				PvzpDrawImageCelF(g, Sexy::IMAGE_SELECTORSCREEN_LEVELNUMBERS, aTransSubX + 509.f, aTransSubY + 50.f, aSub, 0);
++			}
++			else if (aSub == 10)
++			{
++				PvzpDrawImageCelF(g, Sexy::IMAGE_SELECTORSCREEN_LEVELNUMBERS, aTransSubX + 509.f, aTransSubY + 50.f, 1, 0);
++				PvzpDrawImageCelF(g, Sexy::IMAGE_SELECTORSCREEN_LEVELNUMBERS, aTransSubX + 518.f, aTransSubY + 51.f, 0, 0);
++			}
++			g->SetColorizeImages(false);
+ 		}
+-		g->SetColorizeImages(false);
+ 	}
+ 
+ 	if (mZenGardenButton->mVisible && mApp->mZenGarden->PlantsNeedWater())

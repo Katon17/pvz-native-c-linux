@@ -1,0 +1,48 @@
+--- a/src/SexyAppFramework/graphics/SunlightShader.h
++++ b/src/SexyAppFramework/graphics/SunlightShader.h
+@@ -110,17 +110,20 @@
+         // Sun/moon fade in clear weather and fade out in fog, rain, storms.
+         float shine = clear * (1.0 - rain) * (1.0 - storm) * (1.0 - fog);
+         if (shine > 0.001) {
+-            vec2 lightPos = vec2((uv.x - 0.85) * 1.333, uv.y - 0.10);
+-            float d2 = dot(lightPos, lightPos);
+-            float halo = exp(-d2 * 36.0) * 0.19 + exp(-d2 * 7.0) * 0.07;
+-            float dayDisk = (1.0 - smoothstep(0.024, 0.031, sqrt(d2))) * (1.0 - night) * 0.45;
+-            float ang = atan((1.0 - uv.x) * 1.12, uv.y + 0.001);
+-            float beams = (ray(ang,0.33,0.075) + ray(ang,0.57,0.070) +
+-                           ray(ang,0.82,0.080) + ray(ang,1.08,0.065)) *
+-                          0.055 * (1.0 - smoothstep(0.35, 1.1, length(vec2(1.0-uv.x,uv.y))));
+-            float light = clamp((halo + dayDisk + beams * (1.0 - night * 0.45)) * shine, 0.0, 0.55);
+-            vec3 lightColor = mix(vec3(1.0, 0.81, 0.53), vec3(0.65, 0.78, 1.0), night);
+-            premul += lightColor * light * (1.0 - a); a += light * (1.0 - a);
++            // Light originates just beyond the top-right corner, with long
++            // visible rays below the Menu; HUD is redrawn above this pass.
++            vec2 fromCorner = vec2((1.025 - uv.x) * 1.12, uv.y + 0.02);
++            float distance = length(fromCorner);
++            float angle = atan(fromCorner.x, fromCorner.y);
++            float halo = 0.25 * exp(-4.5 * distance * distance);
++            float beams = (ray(angle, 0.33, 0.075) + ray(angle, 0.57, 0.070) +
++                           ray(angle, 0.82, 0.080) + ray(angle, 1.08, 0.065)) *
++                          0.27 * (1.0 - smoothstep(0.45, 1.4, distance));
++            float light = clamp((halo + beams) * shine, 0.0, 0.55);
++            vec3 lightColor = mix(vec3(1.0, 0.82, 0.55), vec3(0.66, 0.80, 1.0), night);
++            // Composite light over the darkened scene (not behind it).
++            premul = premul * (1.0 - light) + lightColor * light;
++            a += light * (1.0 - a);
+         }
+         float clearNight = night * shine;
+         if (clearNight > 0.001) {
+@@ -150,9 +153,10 @@
+             float drift = sin(t * 0.78539816) * 0.22;
+             float wisps = cloudNoise(uv * vec2(5.0, 3.4) + vec2(drift, 0.3)) * 0.65 +
+                           cloudNoise(uv * vec2(9.0, 5.0) + vec2(-drift * 0.7, 2.0)) * 0.35;
+-            float mist = fog * (0.16 + 0.32 * wisps) * smoothstep(0.02, 0.38, uv.y);
+-            vec3 mistColor = mix(vec3(0.76, 0.80, 0.79), vec3(0.43, 0.51, 0.59), night);
+-            premul += mistColor * mist * (1.0 - a); a += mist * (1.0 - a);
++            float mist = fog * (0.27 + 0.44 * wisps) * smoothstep(0.02, 0.27, uv.y);
++            vec3 mistColor = mix(vec3(0.81, 0.84, 0.82), vec3(0.58, 0.64, 0.70), night);
++            premul = premul * (1.0 - mist) + mistColor * mist;
++            a += mist * (1.0 - a);
+         }
+         if (u_weatherFlash > 0.0) {
+             float bolt = lightningBolt(uv, u_weatherSeed);

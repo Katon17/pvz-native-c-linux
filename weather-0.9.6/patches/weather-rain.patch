@@ -1,0 +1,70 @@
+--- a/src/Lawn/Board.cpp
++++ b/src/Lawn/Board.cpp
+@@ -6523,15 +6523,22 @@
+ 		case RenderObjectType::RENDER_ITEM_TOP_UI:
+ 		{
+ 			const char* sunlight = std::getenv("PVZ_SUNLIGHT_PREVIEW");
++			const char* rain = std::getenv("PVZ_RAIN_PREVIEW");
+ 			const LightingProfile lighting = GetLightingProfile(mBackground);
+-			if (sunlight && std::strcmp(sunlight, "1") == 0 &&
+-			    lighting.theme >= 0 &&
++			const bool lightEnabled = sunlight && std::strcmp(sunlight, "1") == 0 && lighting.theme >= 0;
++			// Restrict this experimental rain to the six outdoor adventure backgrounds.
++			const bool rainEnabled = rain && std::strcmp(rain, "1") == 0 &&
++			    mBackground >= BACKGROUND_1_DAY && mBackground <= BACKGROUND_6_BOSS;
++			if ((lightEnabled || rainEnabled) &&
+ 			    mApp->mGameScene == GameScenes::SCENE_PLAYING && mApp->mGLInterface &&
+ 			    g->mDestImage == mApp->mGLInterface->GetScreenImage())
+ 			{
+-				mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY, lighting.theme);
+-				// Fog levels draw the top-right UI inside DrawUITop instead.
+-				// Otherwise restore it above the corner light as in shadow3.
++				if (lightEnabled)
++					mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY, lighting.theme);
++				// Separate additive pass: rain can be toggled independently of light.
++				if (rainEnabled)
++					mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY,
++					    StageIsNight() ? 9 : 8);
+ 				if (!StageHasFog()) DrawTopRightUI(g);
+ 			}
+ 			DrawUITop(g);
+--- a/src/SexyAppFramework/graphics/SunlightShader.h
++++ b/src/SexyAppFramework/graphics/SunlightShader.h
+@@ -15,14 +15,35 @@
+ #endif
+ #ifdef FRAGMENT
+ uniform float u_time;
+-uniform int u_lightTheme; // 0=day, 1=night, 2=fog, 3=boss, 4..7=special
++uniform int u_lightTheme; // 0=day, 1=night, 2=fog, 3=boss, 4..7=special, 8=rain day, 9=rain night
+ float ray(float angle, float center, float width) {
+     float d = (angle - center) / width;
+     return exp(-d * d);
+ }
+ void main() {
+-    // Screen-space approximation, not occlusion-based volumetric lighting.
+     vec2 uv = v_uv;
++    if (u_lightTheme >= 8) {
++        // Lightweight procedural rain: no textures or physics. Screen space
++        // is sheared so streaks lean while travelling downwards with time.
++        vec2 p = vec2((uv.x - uv.y * 0.14) * 43.0, uv.y * 13.0 - u_time * 2.5);
++        vec2 cell = floor(p);
++        vec2 local = fract(p);
++        // Keep intermediate values small for GLSL ES mediump precision.
++        vec2 seed = fract(cell * vec2(0.1031, 0.11369));
++        float random = fract((seed.x + 0.13) * (seed.y + 0.31) * 7.31);
++        float dx = abs(local.x - (0.18 + 0.64 * random));
++        float dy = abs(local.y - 0.5);
++        float width = 1.0 - smoothstep(0.012, 0.055, dx);
++        float lengthMask = 1.0 - smoothstep(0.16, 0.39, dy);
++        float dropActive = step(0.55, random);
++        // Leave the seed bank and lower progress HUD unobscured.
++        float field = smoothstep(0.16, 0.20, uv.y) * (1.0 - smoothstep(0.94, 0.99, uv.y));
++        float alpha = width * lengthMask * dropActive * field * 0.24;
++        vec3 rainColor = u_lightTheme == 9 ? vec3(0.45, 0.68, 1.0) : vec3(0.78, 0.87, 1.0);
++        FRAG_OUT = vec4(rainColor, alpha);
++        return;
++    }
++    // Screen-space approximation, not occlusion-based volumetric lighting.
+     vec2 toSun = vec2((1.00 - uv.x) * 1.12, uv.y + 0.001);
+     float angle = atan(toSun.x, toSun.y);
+     float distanceFromSun = length(toSun);

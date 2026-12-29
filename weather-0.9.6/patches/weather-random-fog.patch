@@ -1,0 +1,198 @@
+--- a/src/Lawn/Board.cpp
++++ b/src/Lawn/Board.cpp
+@@ -6600,7 +6600,8 @@
+ 					mApp->mGLInterface->DrawSunlightOverlay(0.0f, 0.0f, 10,
+ 					    gDynamicWeather.lightning.Flash(), float(gDynamicWeather.lightning.strikeNumber % 7),
+ 					    gDynamicWeather.Night(), gDynamicWeather.rain, gDynamicWeather.storm,
+-					    StageIsNight() && mBackground != BACKGROUND_2_NIGHT && mBackground != BACKGROUND_4_FOG ? 1.0f : 0.0f);
++					    StageIsNight() && mBackground != BACKGROUND_2_NIGHT && mBackground != BACKGROUND_4_FOG ? 1.0f : 0.0f,
++					    gDynamicWeather.fog, gDynamicWeather.clear);
+ 					DrawUIBottom(g); DrawUICoinBank(g);
+ 				} else if (lightEnabled) {
+ 					mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY, lighting.theme);
+--- a/src/Lawn/DynamicWeatherState.h
++++ b/src/Lawn/DynamicWeatherState.h
+@@ -1,33 +1,45 @@
+ #ifndef PVZ_DYNAMIC_WEATHER_STATE_H
+ #define PVZ_DYNAMIC_WEATHER_STATE_H
+ #include <algorithm>
+-#include <cmath>
+ #include <cstdint>
+ #include "WeatherStormState.h"
+-// Runtime-only visual state; never changes Board, game RNG, mechanics or saves.
++// Runtime-only cosmetic state, independent of game RNG and legacy saves.
+ struct DynamicWeatherState {
+-    enum Phase { DAY, RAIN, STORM, NIGHT };
++    enum Phase { DAY, NIGHT, RAIN, STORM, FOG, PHASE_COUNT };
++    uint32_t random = 1;
+     int phaseTicks = 0;
+     Phase phase = DAY;
+-    float night = 0.0f, rain = 0.0f, storm = 0.0f;
++    float night=0.0f, rain=0.0f, storm=0.0f, fog=0.0f, clear=1.0f;
++    float targetNight=0.0f;
+     WeatherStormState lightning;
+-    void Reset(uint32_t, bool nativeNight) {
+-        phaseTicks=0; phase=nativeNight ? NIGHT : DAY;
+-        night=nativeNight ? 1.0f : 0.0f; rain=storm=0.0f; lightning.Reset();
++    uint32_t Next() { random ^= random<<13; random ^= random>>17; random ^= random<<5; return random; }
++    void Reset(uint32_t seed, bool nativeNight) {
++        random=seed ? seed : 0x527ad19bu; phaseTicks=0; phase=nativeNight ? NIGHT : DAY;
++        targetNight=night=nativeNight ? 1.0f : 0.0f; rain=storm=fog=0.0f; clear=1.0f;
++        lightning.Reset();
+     }
+-    // One phase per minute of active play. Guaranteed tour of all four modes.
+-    // Each change fades over eight seconds; pausing freezes the cycle.
++    // At each minute choose randomly among the OTHER four phases. A phase
++    // therefore never immediately repeats, though a particular phase may
++    // not appear for several minutes. Fade values over eight seconds.
+     bool Tick(bool paused, bool nativeStorm) {
+         if (paused) return false;
+-        if (++phaseTicks >= 6000) { phaseTicks=0; phase=Phase((int(phase)+1)%4); }
+-        auto approach=[](float value, float destination) {
+-            constexpr float rate = 1.0f / 800.0f;
++        if (++phaseTicks >= 6000) {
++            phaseTicks=0; unsigned pick=Next() % (PHASE_COUNT-1);
++            if (pick >= unsigned(phase)) ++pick;
++            phase=Phase(pick);
++        }
++        if (phase==DAY) targetNight=0.0f;
++        else if (phase==NIGHT) targetNight=1.0f;
++        auto approach=[](float value,float destination) {
++            constexpr float rate=1.0f/800.0f;
+             return value < destination ? std::min(destination,value+rate) : std::max(destination,value-rate);
+         };
+-        night=approach(night,phase == NIGHT ? 1.0f : 0.0f);
+-        rain=approach(rain, (phase == RAIN || phase == STORM) && !nativeStorm ? 1.0f : 0.0f);
+-        storm=approach(storm,phase == STORM && !nativeStorm ? 1.0f : 0.0f);
+-        return lightning.Tick(storm > 0.5f, false);
++        night=approach(night,targetNight);
++        rain=approach(rain,(!nativeStorm && (phase==RAIN || phase==STORM)) ? 1.0f : 0.0f);
++        storm=approach(storm,(nativeStorm || phase==STORM) ? 1.0f : 0.0f);
++        fog=approach(fog,(!nativeStorm && phase==FOG) ? 1.0f : 0.0f);
++        clear=approach(clear,(!nativeStorm && (phase==DAY || phase==NIGHT)) ? 1.0f : 0.0f);
++        return lightning.Tick(!nativeStorm && storm>0.5f, false);
+     }
+     float Night() const { return night; }
+ };
+--- a/src/Lawn/WeatherStormState.h
++++ b/src/Lawn/WeatherStormState.h
+@@ -4,11 +4,11 @@
+ // Runtime-only state: deliberately kept outside Board and its legacy save layout.
+ // One gentle pulse, followed by thunder; no game RNG and no persistent save data.
+ struct WeatherStormState {
+-    int nextStrike = 650;
++    int nextStrike = 300;
+     int flashTicks = 0;
+     int thunderTicks = -1;
+     unsigned strikeNumber = 0;
+-    void Reset() { nextStrike=650; flashTicks=0; thunderTicks=-1; strikeNumber=0; }
++    void Reset() { nextStrike=300; flashTicks=0; thunderTicks=-1; strikeNumber=0; }
+     // Returns true once when the delayed thunder should play.
+     bool Tick(bool enabled, bool paused) {
+         if (!enabled) { Reset(); return false; }
+@@ -18,7 +18,7 @@
+         if (thunderTicks > 0 && --thunderTicks == 0) { thunder=true; thunderTicks=-1; }
+         if (--nextStrike <= 0) {
+             ++strikeNumber; flashTicks=18; thunderTicks=55;
+-            nextStrike=1200 + static_cast<int>((strikeNumber * 379u) % 701u);
++            nextStrike=650 + static_cast<int>((strikeNumber * 379u) % 551u);
+         }
+         return thunder;
+     }
+--- a/src/SexyAppFramework/graphics/SunlightShader.h
++++ b/src/SexyAppFramework/graphics/SunlightShader.h
+@@ -22,6 +22,8 @@
+ uniform float u_dynamicRain;
+ uniform float u_dynamicStorm;
+ uniform float u_dynamicBaseNight;
++uniform float u_dynamicFog;
++uniform float u_dynamicClear;
+ float ray(float angle, float center, float width) {
+     float d = (angle - center) / width;
+     return exp(-d * d);
+@@ -90,11 +92,13 @@
+         float night = clamp(u_dynamicNight, 0.0, 1.0);
+         float rain = clamp(u_dynamicRain, 0.0, 1.0);
+         float storm = clamp(u_dynamicStorm, 0.0, 1.0);
++        float fog = clamp(u_dynamicFog, 0.0, 1.0);
++        float clear = clamp(u_dynamicClear, 0.0, 1.0);
+         float t = mod(u_time, 8.0);
+         float sky = 1.0 - smoothstep(0.08, 0.52, uv.y);
+         float cloudPattern = cloudNoise(uv * vec2(4.0, 3.0) + vec2(t * 0.025, 0.0));
+         float darkness = night * 0.63;
+-        float weatherDark = rain * (0.40 + 0.09 * sky + 0.10 * sky * cloudPattern) + storm * 0.16;
++        float weatherDark = rain * (0.40 + 0.09 * sky + 0.10 * sky * cloudPattern) + storm * 0.30;
+         float a = clamp(darkness + weatherDark * (1.0 - darkness), 0.0, 0.82);
+         vec3 shade = mix(vec3(0.07, 0.095, 0.15), vec3(0.055, 0.075, 0.10), rain);
+         vec3 premul = shade * a;
+@@ -103,7 +107,22 @@
+         premul += vec3(0.84, 0.78, 0.61) * lift * (1.0 - a);
+         a += lift * (1.0 - a);
+         // A moon and sparse stars distinguish night from a mere grey dimmer.
+-        float clearNight = night * (1.0 - rain) * (1.0 - storm);
++        // Sun/moon fade in clear weather and fade out in fog, rain, storms.
++        float shine = clear * (1.0 - rain) * (1.0 - storm) * (1.0 - fog);
++        if (shine > 0.001) {
++            vec2 lightPos = vec2((uv.x - 0.85) * 1.333, uv.y - 0.10);
++            float d2 = dot(lightPos, lightPos);
++            float halo = exp(-d2 * 36.0) * 0.19 + exp(-d2 * 7.0) * 0.07;
++            float dayDisk = (1.0 - smoothstep(0.024, 0.031, sqrt(d2))) * (1.0 - night) * 0.45;
++            float ang = atan((1.0 - uv.x) * 1.12, uv.y + 0.001);
++            float beams = (ray(ang,0.33,0.075) + ray(ang,0.57,0.070) +
++                           ray(ang,0.82,0.080) + ray(ang,1.08,0.065)) *
++                          0.055 * (1.0 - smoothstep(0.35, 1.1, length(vec2(1.0-uv.x,uv.y))));
++            float light = clamp((halo + dayDisk + beams * (1.0 - night * 0.45)) * shine, 0.0, 0.55);
++            vec3 lightColor = mix(vec3(1.0, 0.81, 0.53), vec3(0.65, 0.78, 1.0), night);
++            premul += lightColor * light * (1.0 - a); a += light * (1.0 - a);
++        }
++        float clearNight = night * shine;
+         if (clearNight > 0.001) {
+             vec2 moonPos = vec2((uv.x - 0.85) * 1.333, uv.y - 0.10);
+             float disk = 1.0 - smoothstep(0.025, 0.030, length(moonPos));
+@@ -126,6 +145,15 @@
+             vec3 water = mix(vec3(0.72, 0.78, 0.82), vec3(0.47, 0.63, 0.78), night);
+             premul += water * streak * (1.0 - a); a += streak * (1.0 - a);
+         }
++        if (fog > 0.001) {
++            // Cosmetic moving mist, not the game's fog-of-war mechanic.
++            float drift = sin(t * 0.78539816) * 0.22;
++            float wisps = cloudNoise(uv * vec2(5.0, 3.4) + vec2(drift, 0.3)) * 0.65 +
++                          cloudNoise(uv * vec2(9.0, 5.0) + vec2(-drift * 0.7, 2.0)) * 0.35;
++            float mist = fog * (0.16 + 0.32 * wisps) * smoothstep(0.02, 0.38, uv.y);
++            vec3 mistColor = mix(vec3(0.76, 0.80, 0.79), vec3(0.43, 0.51, 0.59), night);
++            premul += mistColor * mist * (1.0 - a); a += mist * (1.0 - a);
++        }
+         if (u_weatherFlash > 0.0) {
+             float bolt = lightningBolt(uv, u_weatherSeed);
+             float flash = clamp(u_weatherFlash * (0.18 + bolt * 0.65), 0.0, 0.83);
+--- a/src/SexyAppFramework/graphics/GLInterface.h
++++ b/src/SexyAppFramework/graphics/GLInterface.h
+@@ -213,7 +213,7 @@
+ 	typedef std::list<SexyMatrix3> TransformStack;
+ 	TransformStack mTransformStack;
+ 
+-	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0, float theFlash = 0.0f, float theStrikeSeed = 0.0f, float theNight = 0.0f, float theRain = 0.0f, float theStorm = 0.0f, float theBaseNight = 0.0f);
++	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0, float theFlash = 0.0f, float theStrikeSeed = 0.0f, float theNight = 0.0f, float theRain = 0.0f, float theStorm = 0.0f, float theBaseNight = 0.0f, float theFog = 0.0f, float theClear = 0.0f);
+ 	void BeginProjectedShadow(float theGroundY, float theOpacity = 0.25f);
+ 	void EndProjectedShadow();
+ 
+--- a/src/SexyAppFramework/graphics/GLInterface.cpp
++++ b/src/SexyAppFramework/graphics/GLInterface.cpp
+@@ -1240,7 +1240,7 @@
+     glUniform2f(gUfProjectedShadow, 0.0f, 0.0f);
+ }
+ 
+-void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme, float theFlash, float theStrikeSeed, float theNight, float theRain, float theStorm, float theBaseNight)
++void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme, float theFlash, float theStrikeSeed, float theNight, float theRain, float theStorm, float theBaseNight, float theFog, float theClear)
+ {
+     if (!gSunlightAttempted) { gSunlightAttempted = true; gSunlightProgram = TryLoadSunlightShader(); }
+     if (!gSunlightProgram) return;
+@@ -1259,6 +1259,8 @@
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicRain"), theRain);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicStorm"), theStorm);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicBaseNight"), theBaseNight);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicFog"), theFog);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicClear"), theClear);
+     // Rain uses a translucent overcast tint; light remains additive as before.
+     glBlendFunc(GL_SRC_ALPHA, theTheme >= 8 ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE);
+     const float x0 = ox, x1 = ox + 800.0f, y0 = oy, y1 = oy + (theTheme >= 8 ? 600.0f : 565.0f);

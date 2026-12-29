@@ -1,0 +1,94 @@
+--- a/src/Lawn/DynamicWeatherState.h
++++ b/src/Lawn/DynamicWeatherState.h
+@@ -3,9 +3,11 @@
+ #include <algorithm>
+ #include <cstdint>
+ #include "WeatherStormState.h"
+-// Runtime-only state, not part of Board/save or the gameplay RNG.
++// Runtime-only state: no change to Board/save or gameplay RNG.
+ struct DynamicWeatherState {
+-    enum Phase { DAY, NIGHT, CLOUDY, RAIN, STORM, BLACKOUT_STORM, PHASE_COUNT };
++    enum Phase { DAY, DAY_CLOUDY, DAY_RAIN, DAY_STORM,
++                 NIGHT, NIGHT_CLOUDY, NIGHT_RAIN, NIGHT_STORM,
++                 BLACKOUT_STORM, PHASE_COUNT };
+     uint32_t random = 1;
+     int phaseTicks=0;
+     Phase phase=DAY;
+@@ -13,44 +15,54 @@
+     bool fogWanted=false;
+     WeatherStormState lightning;
+     uint32_t Next() { random ^= random<<13; random ^= random>>17; random ^= random<<5; return random; }
++    static bool IsDay(Phase p) { return p<=DAY_STORM; }
++    static bool IsRain(Phase p) { return p==DAY_RAIN || p==DAY_STORM || p==NIGHT_RAIN || p==NIGHT_STORM || p==BLACKOUT_STORM; }
++    static bool IsStorm(Phase p) { return p==DAY_STORM || p==NIGHT_STORM || p==BLACKOUT_STORM; }
++    static bool IsCloud(Phase p) { return p==DAY_CLOUDY || p==NIGHT_CLOUDY; }
++    static bool IsClear(Phase p) { return p==DAY || p==NIGHT; }
+     void Reset(uint32_t seed, bool nativeNight) {
+         random=seed?seed:0x527ad19bu; phaseTicks=0; phase=nativeNight?NIGHT:DAY;
+         targetNight=night=nativeNight?1.0f:0.0f; rain=storm=cloud=fog=blackout=0;clear=1;fogWanted=false;lightning.Reset();
+     }
+-    // Choose a different phase every 60 seconds; fog is independent, but
+-    // can only start while unlocked, in night/cloud/rain/storm, and not
+-    // directly after a sunny day (10% chance per eligible phase).
++    Phase ChooseNext(Phase previous) {
++        // Blackout retains the separately agreed 5% chance when eligible.
++        if (previous!=BLACKOUT_STORM && Next()%100u<5u) return BLACKOUT_STORM;
++        // Each available daytime condition has weight 3, each night condition
++        // weight 1. Exclude the current phase so it never repeats immediately.
++        unsigned total=0;
++        for (int i=0; i<int(BLACKOUT_STORM); ++i)
++            if (Phase(i)!=previous) total+=IsDay(Phase(i))?3u:1u;
++        unsigned pick=Next()%total;
++        for (int i=0; i<int(BLACKOUT_STORM); ++i) {
++            Phase p=Phase(i); if (p==previous) continue;
++            unsigned weight=IsDay(p)?3u:1u;
++            if (pick<weight) return p;
++            pick-=weight;
++        }
++        return DAY; // unreachable
++    }
++    // 30 seconds at 100 board ticks/second. Fog remains independent, at 10%
++    // on eligible phases and never directly after a sunny daytime phase.
+     bool Tick(bool paused, bool nativeStorm, bool fogUnlocked) {
+         if(paused) return false;
+-        if(++phaseTicks>=6000) {
++        if(++phaseTicks>=3000) {
+             phaseTicks=0; const Phase previousPhase=phase;
+-            // When eligible, select blackout at 5%; otherwise choose uniformly
+-            // from the five ordinary phases, never repeating the last phase.
+-            if (previousPhase!=BLACKOUT_STORM && Next()%100u<5u) {
+-                phase=BLACKOUT_STORM;
+-            } else {
+-                const unsigned count=previousPhase==BLACKOUT_STORM ? 5u : 4u;
+-                unsigned pick=Next()%count;
+-                if (previousPhase!=BLACKOUT_STORM && pick>=unsigned(previousPhase)) ++pick;
+-                phase=Phase(pick);
+-            }
++            phase=ChooseNext(previousPhase);
+             fogWanted=fogUnlocked && previousPhase!=DAY && (phase!=DAY || nativeStorm) && (Next()%100u)<10u;
+         }
+         if(!fogUnlocked || (phase==DAY && !nativeStorm)) fogWanted=false;
+-        if(phase==DAY) targetNight=0; else if(phase==NIGHT || phase==BLACKOUT_STORM) targetNight=1;
++        targetNight=IsDay(phase)?0.0f:1.0f;
+         auto approach=[](float v,float target){constexpr float speed=1.0f/800.0f;return v<target?std::min(target,v+speed):std::max(target,v-speed);};
+         night=approach(night,targetNight);
+-        rain=approach(rain,(!nativeStorm && (phase==RAIN||phase==STORM||phase==BLACKOUT_STORM))?1.0f:0.0f);
+-        storm=approach(storm,(nativeStorm||phase==STORM||phase==BLACKOUT_STORM)?1.0f:0.0f);
+-        cloud=approach(cloud,(phase==CLOUDY)?1.0f:0.0f);
+-        // Native challenge storms have their own lightning; never hide them
+-        // behind our blackout, whose lightning is disabled on native storms.
++        rain=approach(rain,(!nativeStorm && IsRain(phase))?1.0f:0.0f);
++        storm=approach(storm,(nativeStorm || IsStorm(phase))?1.0f:0.0f);
++        cloud=approach(cloud,IsCloud(phase)?1.0f:0.0f);
++        // Native challenge storms control their own lightning.
+         blackout=approach(blackout,(!nativeStorm && phase==BLACKOUT_STORM)?1.0f:0.0f);
+-        // Give classic fog a gentler sixteen-second entrance/exit.
+         constexpr float fogSpeed=1.0f/1600.0f;
+         fog=fogWanted?std::min(1.0f,fog+fogSpeed):std::max(0.0f,fog-fogSpeed);
+-        clear=approach(clear,(!nativeStorm && !fogWanted && (phase==DAY||phase==NIGHT))?1.0f:0.0f);
+-        return lightning.Tick(!nativeStorm && storm>0.5f,false, phase==BLACKOUT_STORM);
++        clear=approach(clear,(!nativeStorm && !fogWanted && IsClear(phase))?1.0f:0.0f);
++        return lightning.Tick(!nativeStorm && storm>0.5f,false,phase==BLACKOUT_STORM);
+     }
+     float Night() const { return night; }
+ };

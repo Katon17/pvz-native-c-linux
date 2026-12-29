@@ -1,0 +1,33 @@
+--- a/src/Lawn/DynamicWeatherState.h
++++ b/src/Lawn/DynamicWeatherState.h
+@@ -18,14 +18,16 @@
+         targetNight=night=nativeNight?1.0f:0.0f; rain=storm=cloud=fog=0;clear=1;fogWanted=false;lightning.Reset();
+     }
+     // Choose a different phase every 60 seconds; fog is independent, but
+-    // can only start while unlocked and in night/cloud/rain/storm (25% chance).
++    // can only start while unlocked, in night/cloud/rain/storm, and not
++    // directly after a sunny day (10% chance per eligible phase).
+     bool Tick(bool paused, bool nativeStorm, bool fogUnlocked) {
+         if(paused) return false;
+         if(++phaseTicks>=6000) {
+-            phaseTicks=0; unsigned pick=Next()%(PHASE_COUNT-1);
++            phaseTicks=0; const Phase previousPhase=phase;
++            unsigned pick=Next()%(PHASE_COUNT-1);
+             if(pick>=unsigned(phase)) ++pick;
+             phase=Phase(pick);
+-            fogWanted=fogUnlocked && (phase!=DAY || nativeStorm) && (Next()%100u)<25u;
++            fogWanted=fogUnlocked && previousPhase!=DAY && (phase!=DAY || nativeStorm) && (Next()%100u)<10u;
+         }
+         if(!fogUnlocked || (phase==DAY && !nativeStorm)) fogWanted=false;
+         if(phase==DAY) targetNight=0; else if(phase==NIGHT) targetNight=1;
+@@ -34,7 +36,9 @@
+         rain=approach(rain,(!nativeStorm && (phase==RAIN||phase==STORM))?1.0f:0.0f);
+         storm=approach(storm,(nativeStorm||phase==STORM)?1.0f:0.0f);
+         cloud=approach(cloud,(phase==CLOUDY)?1.0f:0.0f);
+-        fog=approach(fog,fogWanted?1.0f:0.0f);
++        // Give classic fog a gentler sixteen-second entrance/exit.
++        constexpr float fogSpeed=1.0f/1600.0f;
++        fog=fogWanted?std::min(1.0f,fog+fogSpeed):std::max(0.0f,fog-fogSpeed);
+         clear=approach(clear,(!nativeStorm && !fogWanted && (phase==DAY||phase==NIGHT))?1.0f:0.0f);
+         return lightning.Tick(!nativeStorm && storm>0.5f,false);
+     }

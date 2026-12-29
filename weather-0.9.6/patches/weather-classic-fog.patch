@@ -1,0 +1,348 @@
+--- a/src/Lawn/Board.cpp
++++ b/src/Lawn/Board.cpp
+@@ -22,6 +22,7 @@
+ #include <time.h>
+ #include <cstdlib>
+ #include <cstring>
++#include <cmath>
+ #include <algorithm>
+ #include <SDL.h>
+ #include <format>
+@@ -30,6 +31,7 @@
+ #include "LawnCommon.h"
+ #include "LightingProfiles.h"
+ #include "DynamicWeatherState.h"
++#include "DynamicFogGrid.h"
+ #include "graphics/GLInterface.h"
+ #include "graphics/GLImage.h"
+ #include "System/Music.h"
+@@ -78,6 +80,8 @@
+ namespace {
+ // Runtime-only, not in Board's raw legacy save layout. PvZ has one board.
+ DynamicWeatherState gDynamicWeather;
++DynamicFogGrid gDynamicFog;
++static_assert(MAX_GRID_SIZE_X == 9 && MAX_GRID_SIZE_Y == 6, "Fog grid dimensions must match the board");
+ const Board* gWeatherOwner = nullptr;
+ bool gWeatherOwnsRainAudio = false;
+ 
+@@ -92,13 +96,30 @@
+     if (gWeatherOwner != board) {
+         gWeatherOwner=board;
+         gDynamicWeather.Reset(SDL_GetTicks(), board->StageIsNight());
++        gDynamicFog.Reset();
+         gWeatherOwnsRainAudio=false;
+     }
+     auto* app = board->mApp;
+     const bool enabled = DynamicWeatherEnabled(board);
+     const bool nativeStorm = app->IsStormyNightLevel() ||
+         app->mGameMode == GameMode::GAMEMODE_CHALLENGE_RAINING_SEEDS;
+-    bool thunder = enabled && gDynamicWeather.Tick(board->mPaused, nativeStorm);
++    // Only introduce extra fog when Plantern is unlocked and this level
++    // actually has a chooser. Existing fog levels keep their native logic.
++    const bool fogUnlocked = app->mPlayerInfo && app->HasSeedType(SeedType::SEED_PLANTERN) &&
++        board->ChooseSeedsOnCurrentLevel();
++    bool thunder = enabled && gDynamicWeather.Tick(board->mPaused, nativeStorm, fogUnlocked);
++    if (enabled && !board->mPaused && !board->StageHasFog()) {
++        gDynamicFog.Tick(gDynamicWeather.fog > 0.001f, board->mFogBlownCountDown);
++        const float offset = (1.0f-gDynamicWeather.fog)*600.0f + gDynamicFog.blow*600.0f;
++        const int offsetCells = static_cast<int>((offset+40.0f)/80.0f);
++        for (Plant* plant : board->mPlants) {
++            if (plant->mDead || plant->NotOnGround()) continue;
++            if (plant->mSeedType == SeedType::SEED_PLANTERN)
++                gDynamicFog.Reveal(plant->mPlantCol, plant->mRow, 4, offsetCells);
++            else if (plant->mSeedType == SeedType::SEED_TORCHWOOD)
++                gDynamicFog.Reveal(plant->mPlantCol, plant->mRow, 1, offsetCells);
++        }
++    }
+     if ((!enabled || gDynamicWeather.rain < 0.01f || nativeStorm) && gWeatherOwnsRainAudio && app->mSoundSystem) {
+         app->mSoundSystem->StopFoley(FoleyType::FOLEY_RAIN); gWeatherOwnsRainAudio=false;
+     }
+@@ -111,6 +132,42 @@
+     if (thunder && app->mSoundSystem && app->mSoundManager && !app->mMuteSoundsForCutscene)
+         app->PlayFoleyPitch(FoleyType::FOLEY_THUNDER, 0.0f);
+ }
++
++float NativeFogVisibility(Board* board) {
++    if (!DynamicWeatherEnabled(board) || !board->StageHasFog()) return 1.0f;
++    // Preserve original fog for players who have not unlocked Plantern,
++    // except that it still fades away for a genuinely clear daytime phase.
++    if (!board->mApp->mPlayerInfo || !board->mApp->HasSeedType(SeedType::SEED_PLANTERN) ||
++        !board->ChooseSeedsOnCurrentLevel())
++        return 1.0f - gDynamicWeather.clear * (1.0f-gDynamicWeather.Night());
++    return gDynamicWeather.fog;
++}
++void DrawDynamicClassicFog(Board* board, Graphics* g) {
++    if (board->StageHasFog() || gDynamicWeather.fog <= 0.001f) return;
++    const bool accelerated=board->mApp->Is3DAccelerated();
++    Image* image=accelerated ? Sexy::IMAGE_FOG : Sexy::IMAGE_FOG_SOFTWARE;
++    if (!image || image->mNumCols <= 0) return;
++    const float alphaScale=gDynamicWeather.fog*(1.0f-gDynamicFog.blow);
++    const float offset=(1.0f-gDynamicWeather.fog)*600.0f+gDynamicFog.blow*600.0f;
++    constexpr uint32_t period=4500;
++    const float time=static_cast<float>(board->mMainCounter % period)*PI*2;
++    Graphics mist(*g); mist.SetColorizeImages(true);
++    for (int x=4; x<MAX_GRID_SIZE_X; ++x) for (int y=0; y<MAX_GRID_SIZE_Y+1; ++y) {
++        int alpha=std::clamp(static_cast<int>(gDynamicFog.alpha[x][y]*alphaScale),0,255);
++        if (!alpha) continue;
++        int look=board->mGridCelLook[x][y % MAX_GRID_SIZE_Y];
++        int cel=look % image->mNumCols;
++        float px=x*80.0f+offset-15.0f, py=y*85.0f+20.0f;
++        float motion=13.0f+4.0f*std::sin(time/900.0f+6*PI*y/(MAX_GRID_SIZE_Y+1))+
++            8.0f*std::sin(time/500.0f+6*PI*x/MAX_GRID_SIZE_X);
++        int v=accelerated ? std::clamp(int(255-look*1.5f-motion*1.5f),0,255) : 255;
++        int blue=accelerated ? std::clamp(int(255-look-motion),0,255) : 255;
++        if(!accelerated) { px+=10; py+=3; }
++        mist.SetColor(Color(v,v,blue,alpha));
++        mist.DrawImageCel(image,px,py,cel,0);
++        if(x==MAX_GRID_SIZE_X-1) mist.DrawImageCel(image,px+80,py,cel,0);
++    }
++}
+ }
+ 
+ Board::Board(LawnApp* theApp)
+@@ -890,6 +947,10 @@
+ 	if (mBackground == BACKGROUND_2_NIGHT) mLoadedResourceNames.push_back("DelayLoad_Background1");
+ 	if (mBackground == BACKGROUND_3_POOL) mLoadedResourceNames.push_back("DelayLoad_Background4");
+ 	if (mBackground == BACKGROUND_4_FOG) mLoadedResourceNames.push_back("DelayLoad_Background3");
++	if ((mBackground == BACKGROUND_1_DAY || mBackground == BACKGROUND_2_NIGHT ||
++	     mBackground == BACKGROUND_5_ROOF || mBackground == BACKGROUND_6_BOSS) &&
++	    mApp->mPlayerInfo && mApp->HasSeedType(SeedType::SEED_PLANTERN) && ChooseSeedsOnCurrentLevel())
++		mLoadedResourceNames.push_back("DelayLoad_Background4"); // original IMAGE_FOG sprites
+ 	for (std::string& resource : mLoadedResourceNames)
+ 		PvzpLoadResources(resource.c_str());
+ }
+@@ -6597,15 +6658,16 @@
+ 			    mApp->mGLInterface && g->mDestImage == mApp->mGLInterface->GetScreenImage())
+ 			{
+ 				if (dynamicEnabled) {
++					const float effectiveFog = StageHasFog() ? NativeFogVisibility(this) : gDynamicWeather.fog;
+ 					mApp->mGLInterface->DrawSunlightOverlay(0.0f, 0.0f, 10,
+ 					    gDynamicWeather.lightning.Flash(), float(gDynamicWeather.lightning.strikeNumber % 7),
+ 					    gDynamicWeather.Night(), gDynamicWeather.rain, gDynamicWeather.storm,
+ 					    StageIsNight() && mBackground != BACKGROUND_2_NIGHT && mBackground != BACKGROUND_4_FOG ? 1.0f : 0.0f,
+-					    gDynamicWeather.fog, gDynamicWeather.clear);
++					    effectiveFog, gDynamicWeather.clear, 1.0f, gDynamicWeather.cloud);
+ 					// Reuse the approved original additive sunlight / moonlight pass.
+ 					// Fade it with the weather; keep it behind the HUD.
+ 					const float clearLight = gDynamicWeather.clear * (1.0f - gDynamicWeather.rain) *
+-					    (1.0f - gDynamicWeather.storm) * (1.0f - gDynamicWeather.fog);
++					    (1.0f - gDynamicWeather.storm) * (1.0f - effectiveFog);
+ 					const float dayLight = clearLight * (1.0f - gDynamicWeather.Night());
+ 					const float moonLight = clearLight * gDynamicWeather.Night();
+ 					if (dayLight > 0.001f)
+@@ -6614,6 +6676,7 @@
+ 					if (moonLight > 0.001f)
+ 					    mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY, 1,
+ 					        0, 0, 0, 0, 0, 0, 0, 0, moonLight);
++					DrawDynamicClassicFog(this, g);
+ 					DrawUIBottom(g); DrawUICoinBank(g);
+ 					// Original PvZ draws the seed bank below plants. Our weather HUD
+ 					// redraw was covering the tops of row-zero plants. Restore only
+@@ -7500,12 +7563,14 @@
+ 	// the fog animation uses 900- and 500-frame periods; mod by their lcm (4500) to avoid float precision loss on large counters
+ 	constexpr uint32_t FOG_ANIM_PERIOD = 4500;
+ 	float aTime = static_cast<float>(mMainCounter % FOG_ANIM_PERIOD) * PI * 2;
++	const float weatherFogVisibility = NativeFogVisibility(this);
++	const float weatherFogSlide = DynamicWeatherEnabled(this) ? (1.0f-weatherFogVisibility)*600.0f : 0.0f;
+ 	g->SetColorizeImages(true);
+ 	for (int x = 0; x < MAX_GRID_SIZE_X; x++)
+ 	{
+ 		for (int y = 0; y < MAX_GRID_SIZE_Y + 1; y++)
+ 		{
+-			int aFadeAmount = mGridCelFog[x][y];
++			int aFadeAmount = static_cast<int>(mGridCelFog[x][y] * weatherFogVisibility);
+ 			if (aFadeAmount == 0)
+ 				continue;
+ 
+@@ -7513,6 +7578,7 @@
+ 			int aCelLook = mGridCelLook[x][y % MAX_GRID_SIZE_Y];
+ 			int aCelCol = aCelLook % 8;
+ 			float aPosX = x * 80 + mFogOffset - 15;
++			aPosX += weatherFogSlide;
+ 			float aPosY = y * 85 + 20;
+ 			float aPhaseX = 6 * PI * x / MAX_GRID_SIZE_X;
+ 			float aPhaseY = 6 * PI * y / (MAX_GRID_SIZE_Y + 1);
+@@ -9156,7 +9222,9 @@
+ 	{
+ 		SetBit(aNotRec, NotRecommend::NOT_RECOMMENDED_NEEDS_GRAVES, true);
+ 	}
+-	if (theSeedType == SeedType::SEED_PLANTERN && !StageHasFog())
++	if (theSeedType == SeedType::SEED_PLANTERN && !StageHasFog() &&
++	    !(mBackground >= BACKGROUND_1_DAY && mBackground <= BACKGROUND_6_BOSS &&
++	      mApp->mPlayerInfo && mApp->HasSeedType(SeedType::SEED_PLANTERN)))
+ 	{
+ 		SetBit(aNotRec, NotRecommend::NOT_RECOMMENDED_NEEDS_FOG, true);
+ 	}
+--- a/src/Lawn/DynamicWeatherState.h
++++ b/src/Lawn/DynamicWeatherState.h
+@@ -3,43 +3,40 @@
+ #include <algorithm>
+ #include <cstdint>
+ #include "WeatherStormState.h"
+-// Runtime-only cosmetic state, independent of game RNG and legacy saves.
++// Runtime-only state, not part of Board/save or the gameplay RNG.
+ struct DynamicWeatherState {
+-    enum Phase { DAY, NIGHT, RAIN, STORM, FOG, PHASE_COUNT };
++    enum Phase { DAY, NIGHT, CLOUDY, RAIN, STORM, PHASE_COUNT };
+     uint32_t random = 1;
+-    int phaseTicks = 0;
+-    Phase phase = DAY;
+-    float night=0.0f, rain=0.0f, storm=0.0f, fog=0.0f, clear=1.0f;
+-    float targetNight=0.0f;
++    int phaseTicks=0;
++    Phase phase=DAY;
++    float night=0, rain=0, storm=0, cloud=0, fog=0, clear=1, targetNight=0;
++    bool fogWanted=false;
+     WeatherStormState lightning;
+     uint32_t Next() { random ^= random<<13; random ^= random>>17; random ^= random<<5; return random; }
+     void Reset(uint32_t seed, bool nativeNight) {
+-        random=seed ? seed : 0x527ad19bu; phaseTicks=0; phase=nativeNight ? NIGHT : DAY;
+-        targetNight=night=nativeNight ? 1.0f : 0.0f; rain=storm=fog=0.0f; clear=1.0f;
+-        lightning.Reset();
++        random=seed?seed:0x527ad19bu; phaseTicks=0; phase=nativeNight?NIGHT:DAY;
++        targetNight=night=nativeNight?1.0f:0.0f; rain=storm=cloud=fog=0;clear=1;fogWanted=false;lightning.Reset();
+     }
+-    // At each minute choose randomly among the OTHER four phases. A phase
+-    // therefore never immediately repeats, though a particular phase may
+-    // not appear for several minutes. Fade values over eight seconds.
+-    bool Tick(bool paused, bool nativeStorm) {
+-        if (paused) return false;
+-        if (++phaseTicks >= 6000) {
+-            phaseTicks=0; unsigned pick=Next() % (PHASE_COUNT-1);
+-            if (pick >= unsigned(phase)) ++pick;
++    // Choose a different phase every 60 seconds; fog is independent, but
++    // can only start while unlocked and in night/cloud/rain/storm.
++    bool Tick(bool paused, bool nativeStorm, bool fogUnlocked) {
++        if(paused) return false;
++        if(++phaseTicks>=6000) {
++            phaseTicks=0; unsigned pick=Next()%(PHASE_COUNT-1);
++            if(pick>=unsigned(phase)) ++pick;
+             phase=Phase(pick);
++            fogWanted=fogUnlocked && (phase!=DAY || nativeStorm) && (Next()%100u)<50u;
+         }
+-        if (phase==DAY) targetNight=0.0f;
+-        else if (phase==NIGHT) targetNight=1.0f;
+-        auto approach=[](float value,float destination) {
+-            constexpr float rate=1.0f/800.0f;
+-            return value < destination ? std::min(destination,value+rate) : std::max(destination,value-rate);
+-        };
++        if(!fogUnlocked || (phase==DAY && !nativeStorm)) fogWanted=false;
++        if(phase==DAY) targetNight=0; else if(phase==NIGHT) targetNight=1;
++        auto approach=[](float v,float target){constexpr float speed=1.0f/800.0f;return v<target?std::min(target,v+speed):std::max(target,v-speed);};
+         night=approach(night,targetNight);
+-        rain=approach(rain,(!nativeStorm && (phase==RAIN || phase==STORM)) ? 1.0f : 0.0f);
+-        storm=approach(storm,(nativeStorm || phase==STORM) ? 1.0f : 0.0f);
+-        fog=approach(fog,(!nativeStorm && phase==FOG) ? 1.0f : 0.0f);
+-        clear=approach(clear,(!nativeStorm && (phase==DAY || phase==NIGHT)) ? 1.0f : 0.0f);
+-        return lightning.Tick(!nativeStorm && storm>0.5f, false);
++        rain=approach(rain,(!nativeStorm && (phase==RAIN||phase==STORM))?1.0f:0.0f);
++        storm=approach(storm,(nativeStorm||phase==STORM)?1.0f:0.0f);
++        cloud=approach(cloud,(phase==CLOUDY)?1.0f:0.0f);
++        fog=approach(fog,fogWanted?1.0f:0.0f);
++        clear=approach(clear,(!nativeStorm && !fogWanted && (phase==DAY||phase==NIGHT))?1.0f:0.0f);
++        return lightning.Tick(!nativeStorm && storm>0.5f,false);
+     }
+     float Night() const { return night; }
+ };
+--- a/src/SexyAppFramework/graphics/SunlightShader.h
++++ b/src/SexyAppFramework/graphics/SunlightShader.h
+@@ -25,6 +25,7 @@
+ uniform float u_dynamicFog;
+ uniform float u_dynamicClear;
+ uniform float u_lightStrength;
++uniform float u_dynamicCloud;
+ float ray(float angle, float center, float width) {
+     float d = (angle - center) / width;
+     return exp(-d * d);
+@@ -94,12 +95,13 @@
+         float rain = clamp(u_dynamicRain, 0.0, 1.0);
+         float storm = clamp(u_dynamicStorm, 0.0, 1.0);
+         float fog = clamp(u_dynamicFog, 0.0, 1.0);
++        float overcast = clamp(u_dynamicCloud, 0.0, 1.0);
+         float clear = clamp(u_dynamicClear, 0.0, 1.0);
+         float t = mod(u_time, 8.0);
+         float sky = 1.0 - smoothstep(0.08, 0.52, uv.y);
+         float cloudPattern = cloudNoise(uv * vec2(4.0, 3.0) + vec2(t * 0.025, 0.0));
+         float darkness = night * 0.63;
+-        float weatherDark = rain * (0.40 + 0.09 * sky + 0.10 * sky * cloudPattern) + storm * 0.30;
++        float weatherDark = rain * (0.40 + 0.09 * sky + 0.10 * sky * cloudPattern) + storm * 0.30 + overcast * (0.22 + 0.08 * sky * cloudPattern);
+         float a = clamp(darkness + weatherDark * (1.0 - darkness), 0.0, 0.82);
+         vec3 shade = mix(vec3(0.07, 0.095, 0.15), vec3(0.055, 0.075, 0.10), rain);
+         vec3 premul = shade * a;
+@@ -133,16 +135,8 @@
+             vec3 water = mix(vec3(0.72, 0.78, 0.82), vec3(0.47, 0.63, 0.78), night);
+             premul += water * streak * (1.0 - a); a += streak * (1.0 - a);
+         }
+-        if (fog > 0.001) {
+-            // Cosmetic moving mist, not the game's fog-of-war mechanic.
+-            float drift = sin(t * 0.78539816) * 0.22;
+-            float wisps = cloudNoise(uv * vec2(5.0, 3.4) + vec2(drift, 0.3)) * 0.65 +
+-                          cloudNoise(uv * vec2(9.0, 5.0) + vec2(-drift * 0.7, 2.0)) * 0.35;
+-            float mist = fog * (0.27 + 0.44 * wisps) * smoothstep(0.02, 0.27, uv.y);
+-            vec3 mistColor = mix(vec3(0.81, 0.84, 0.82), vec3(0.58, 0.64, 0.70), night);
+-            premul = premul * (1.0 - mist) + mistColor * mist;
+-            a += mist * (1.0 - a);
+-        }
++        // Classic fog sprites are rendered separately by Board, with
++        // Plantern/Torchwood revealing cells; no full-screen white wash.
+         if (u_weatherFlash > 0.0) {
+             float bolt = lightningBolt(uv, u_weatherSeed);
+             float flash = clamp(u_weatherFlash * (0.18 + bolt * 0.65), 0.0, 0.83);
+--- a/src/SexyAppFramework/graphics/GLInterface.h
++++ b/src/SexyAppFramework/graphics/GLInterface.h
+@@ -213,7 +213,7 @@
+ 	typedef std::list<SexyMatrix3> TransformStack;
+ 	TransformStack mTransformStack;
+ 
+-	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0, float theFlash = 0.0f, float theStrikeSeed = 0.0f, float theNight = 0.0f, float theRain = 0.0f, float theStorm = 0.0f, float theBaseNight = 0.0f, float theFog = 0.0f, float theClear = 0.0f, float theLightStrength = 1.0f);
++	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0, float theFlash = 0.0f, float theStrikeSeed = 0.0f, float theNight = 0.0f, float theRain = 0.0f, float theStorm = 0.0f, float theBaseNight = 0.0f, float theFog = 0.0f, float theClear = 0.0f, float theLightStrength = 1.0f, float theCloud = 0.0f);
+ 	void BeginProjectedShadow(float theGroundY, float theOpacity = 0.25f);
+ 	void EndProjectedShadow();
+ 
+--- a/src/SexyAppFramework/graphics/GLInterface.cpp
++++ b/src/SexyAppFramework/graphics/GLInterface.cpp
+@@ -1240,7 +1240,7 @@
+     glUniform2f(gUfProjectedShadow, 0.0f, 0.0f);
+ }
+ 
+-void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme, float theFlash, float theStrikeSeed, float theNight, float theRain, float theStorm, float theBaseNight, float theFog, float theClear, float theLightStrength)
++void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme, float theFlash, float theStrikeSeed, float theNight, float theRain, float theStorm, float theBaseNight, float theFog, float theClear, float theLightStrength, float theCloud)
+ {
+     if (!gSunlightAttempted) { gSunlightAttempted = true; gSunlightProgram = TryLoadSunlightShader(); }
+     if (!gSunlightProgram) return;
+@@ -1262,6 +1262,7 @@
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicFog"), theFog);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicClear"), theClear);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_lightStrength"), theLightStrength);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicCloud"), theCloud);
+     // Rain uses a translucent overcast tint; light remains additive as before.
+     glBlendFunc(GL_SRC_ALPHA, theTheme >= 8 ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE);
+     const float x0 = ox, x1 = ox + 800.0f, y0 = oy, y1 = oy + (theTheme >= 8 ? 600.0f : 565.0f);
+--- /dev/null
++++ b/src/Lawn/DynamicFogGrid.h
+@@ -0,0 +1,25 @@
++#ifndef PVZ_DYNAMIC_FOG_GRID_H
++#define PVZ_DYNAMIC_FOG_GRID_H
++#include <algorithm>
++#include <cstdlib>
++// Independent from the Board's serialized mGridCelFog. Reproduces the
++// original Plantern/torchwood reveal shape on cells 4..8, rows 0..6.
++struct DynamicFogGrid {
++    int alpha[9][7]{};
++    float blow = 0;
++    void Reset() { for(auto& col:alpha) for(int& a:col) a=0; blow=0; }
++    void Tick(bool active, int blownCount=0) {
++        float target=blownCount>2000 ? 1.0f : std::max(0,blownCount)/2000.0f;
++        blow=blow<target ? std::min(target,blow+0.02f) : std::max(target,blow-0.002f);
++        for(int x=4;x<9;x++) for(int y=0;y<7;y++)
++            alpha[x][y]=active ? std::min(alpha[x][y]+3,x==4?200:255):std::max(alpha[x][y]-6,0);
++    }
++    void Reveal(int plantCol,int plantRow,int size,int offsetCells) {
++        for(int x=4;x<9;x++) for(int y=0;y<7;y++) {
++            int dx=std::abs(x+offsetCells-plantCol),dy=std::abs(y-plantRow);
++            bool inside=size==4 ? (dx<=3 && dy<=2 && dx+dy!=5) : dx+dy<=size;
++            if(inside) alpha[x][y]=std::max(alpha[x][y]-6,0);
++        }
++    }
++};
++#endif

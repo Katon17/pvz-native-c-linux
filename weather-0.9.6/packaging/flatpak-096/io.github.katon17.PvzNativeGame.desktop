@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PvZ Native 0.9.6
+Comment=Plants vs. Zombies Native dengan sistem cuaca dinamis
+Exec=pvz-native-flatpak
+Icon=io.github.katon17.PvzNativeGame
+Terminal=false
+Categories=Game;StrategyGame;
+StartupNotify=true
+StartupWMClass=pvz-portable

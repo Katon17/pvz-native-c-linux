@@ -1,0 +1,145 @@
+--- a/src/LawnApp.cpp
++++ b/src/LawnApp.cpp
+@@ -326,6 +326,15 @@
+ {
+ 	SexyApp::ReadFromRegistry();
+ 
++	// Respect an explicit launch override; otherwise restore the weather-profile
++	// preference, which defaults to ON for new Weather Preview profiles.
++	if (!SDL_getenv("PVZ_RAIN_PREVIEW"))
++	{
++		int aRainValue = 1;
++		RegistryReadInteger("PVZRainEnabled", &aRainValue);
++		SDL_setenv("PVZ_RAIN_PREVIEW", aRainValue ? "1" : "0", 1);
++	}
++
+ 	// Experimental skin uses a separate user-provided directory. Never mutate
+ 	// main.pak. Set only at startup so textures cannot change during gameplay.
+ 	int aSkinValue = 1; // Bundled edition: ON only when no saved preference exists.
+--- a/src/Lawn/Widget/NewOptionsDialog.cpp
++++ b/src/Lawn/Widget/NewOptionsDialog.cpp
+@@ -39,6 +39,8 @@
+ #include "../../PvzpLib/PvzpStringFile.h"
+ #include "Common.h"
+ #include <filesystem>
++#include <cstring>
++#include <SDL.h>
+ 
+ using namespace Sexy;
+ 
+@@ -91,6 +93,8 @@
+ 	int aSkinValue = 1; // Bundled edition: ON only when no saved preference exists.
+ 	mApp->RegistryReadInteger("PVZ2SkinEnabled", &aSkinValue);
+ 	mSkinEnabled = aSkinValue != 0;
++	const char* aRain = SDL_getenv("PVZ_RAIN_PREVIEW");
++	mRainEnabled = aRain && std::strcmp(aRain, "1") == 0;
+ 	SetButtonTextColor(Color(255, 255, 100));
+ 	mAlmanacButton = OptionsButton(NewOptionsDialog::NewOptionsDialog_Almanac, this, "[VIEW_ALMANAC_BUTTON]", !theFromGameSelector);
+ 	mRestartButton = OptionsButton(NewOptionsDialog::NewOptionsDialog_Restart, this, "[RESTART_LEVEL]", !theFromGameSelector);
+@@ -242,16 +246,18 @@
+ 	if (mFromGameSelector)
+ 	{
+ 		// One clickable row leaves room below for the compact Credits button.
+-		mSkinLinkRect = Sexy::Rect(110, kSelectorLinkY - 12, 64, 20);
+-		mAboutLinkRect = Sexy::Rect(175, kSelectorLinkY - 12, 72, 20);
+-		mCheatLinkRect = Sexy::Rect(248, kSelectorLinkY - 12, 70, 20);
++		mSkinLinkRect  = Sexy::Rect(82,  kSelectorLinkY - 12, 64, 20);
++		mRainLinkRect  = Sexy::Rect(146, kSelectorLinkY - 12, 64, 20);
++		mAboutLinkRect = Sexy::Rect(210, kSelectorLinkY - 12, 64, 20);
++		mCheatLinkRect = Sexy::Rect(274, kSelectorLinkY - 12, 64, 20);
+ 	}
+ 	else
+ 	{
+ 		// One compact row above the game actions, with distinct click areas.
+-		mSkinLinkRect = Sexy::Rect(110, kInGameLinkY - 12, 64, 20);
+-		mAboutLinkRect = Sexy::Rect(175, kInGameLinkY - 12, 72, 20);
+-		mCheatLinkRect = Sexy::Rect(248, kInGameLinkY - 12, 70, 20);
++		mSkinLinkRect  = Sexy::Rect(82,  kInGameLinkY - 12, 64, 20);
++		mRainLinkRect  = Sexy::Rect(146, kInGameLinkY - 12, 64, 20);
++		mAboutLinkRect = Sexy::Rect(210, kInGameLinkY - 12, 64, 20);
++		mCheatLinkRect = Sexy::Rect(274, kInGameLinkY - 12, 64, 20);
+ 	}
+ 
+ 	if (mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_ZEN_GARDEN || mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
+@@ -300,18 +306,23 @@
+ 
+ 	// The setting is a preference; loaded textures change only after restart.
+ 	Sexy::Color aSkinColor = mSkinHover ? Sexy::Color(150, 210, 120) : Sexy::Color(120, 160, 105);
+-	PvzpDrawString(g, mSkinEnabled ? "Skin: ON" : "Skin: OFF", 142,
++	PvzpDrawString(g, mSkinEnabled ? "Skin: ON" : "Skin: OFF", 114,
+ 		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aSkinColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
++	Sexy::Color aRainColor = mRainHover ? Sexy::Color(150, 210, 230) : Sexy::Color(120, 170, 200);
++	PvzpDrawString(g, mRainEnabled ? "Rain: ON" : "Rain: OFF", 178,
++		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
++		FONT_DWARVENTODCRAFT12, aRainColor, DrawStringJustification::DS_ALIGN_CENTER);
++
+ 	Sexy::Color aLinkColor = mAboutHover ? Sexy::Color(150, 210, 120) : Sexy::Color(120, 160, 105);
+-	PvzpDrawString(g, "Tentang", 211,
++	PvzpDrawString(g, "Tentang", 242,
+ 		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aLinkColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+ 	Sexy::Color aCheatColor = mCheatHover ? Sexy::Color(230, 150, 110) : Sexy::Color(178, 118, 92);
+ 	const char* aCheatLabel = AnyCheatActive() ? "Cheat: ON" : "Cheats";
+-	PvzpDrawString(g, aCheatLabel, 283,
++	PvzpDrawString(g, aCheatLabel, 306,
+ 		mFromGameSelector ? kSelectorLinkY : kInGameLinkY,
+ 		FONT_DWARVENTODCRAFT12, aCheatColor, DrawStringJustification::DS_ALIGN_CENTER);
+ 
+@@ -673,6 +684,7 @@
+ {
+ 	Dialog::MouseMove(theX, theY);
+ 	mSkinHover = !mAboutPanelOpen && !mCheatPanelOpen && mSkinLinkRect.Contains(theX, theY);
++	mRainHover = !mAboutPanelOpen && !mCheatPanelOpen && mRainLinkRect.Contains(theX, theY);
+ 	mAboutHover = mAboutLinkRect.Contains(theX, theY);
+ 	mCheatHover = mCheatLinkRect.Contains(theX, theY);
+ 
+@@ -725,6 +737,25 @@
+ 		return;
+ 	}
+ 
++	if (!mAboutPanelOpen && !mCheatPanelOpen && mRainLinkRect.Contains(theX, theY))
++	{
++		const bool aNewValue = !mRainEnabled;
++		if (SDL_setenv("PVZ_RAIN_PREVIEW", aNewValue ? "1" : "0", 1) != 0)
++		{
++			mApp->DoDialog(Dialogs::DIALOG_INFO, true, "Rain", "Pengaturan hujan tidak dapat diubah.", "[DIALOG_BUTTON_OK]", Dialog::BUTTONS_FOOTER);
++			return;
++		}
++		if (!mApp->RegistryWriteInteger("PVZRainEnabled", aNewValue ? 1 : 0))
++		{
++			SDL_setenv("PVZ_RAIN_PREVIEW", mRainEnabled ? "1" : "0", 1);
++			mApp->DoDialog(Dialogs::DIALOG_INFO, true, "Rain", "Pengaturan hujan tidak dapat disimpan.", "[DIALOG_BUTTON_OK]", Dialog::BUTTONS_FOOTER);
++			return;
++		}
++		mRainEnabled = aNewValue;
++		mApp->PlaySample(SOUND_BUTTONCLICK);
++		return;
++	}
++
+ 	if (!mAboutPanelOpen && !mCheatPanelOpen && mSkinLinkRect.Contains(theX, theY))
+ 	{
+ 		bool aNewValue = !mSkinEnabled;
+@@ -793,7 +824,7 @@
+ 	if (mAboutPanelOpen || mCheatPanelOpen)
+ 		return;
+ 
+-	if (mSkinLinkRect.Contains(theX, theY))
++	if (mSkinLinkRect.Contains(theX, theY) || mRainLinkRect.Contains(theX, theY))
+ 		return;
+ 
+ 	if (mCheatLinkRect.Contains(theX, theY))
+--- a/src/Lawn/Widget/NewOptionsDialog.h
++++ b/src/Lawn/Widget/NewOptionsDialog.h
+@@ -87,6 +87,9 @@
+ 	Sexy::Rect mSkinLinkRect;
+ 	bool mSkinHover = false;
+ 	bool mSkinEnabled = false;
++	Sexy::Rect mRainLinkRect;
++	bool mRainHover = false;
++	bool mRainEnabled = true;
+ 
+ 	Sexy::Rect							mAboutLinkRect;
+ 	bool								mAboutHover = false;

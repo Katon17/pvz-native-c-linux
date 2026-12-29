@@ -74,6 +74,28 @@ see its [license](https://github.com/jiangnangame/PVZ2PAK/blob/master/LICENSE-EN
 Verify redistribution permissions and license terms before publishing a package
 containing the skin. No original game assets are included in this repository.
 
+## PvZ Native 0.9.6 — Dynamic Weather
+
+The 0.9.6 edition adds changing daytime and nighttime conditions, including
+clear skies, clouds, rain, storms, lightning and classic PvZ fog. Weather is
+selected approximately every 30 seconds at normal game speed. Daytime conditions
+are weighted more heavily; the blackout storm remains rare. Plants and zombies
+can appear in front of the seed bank. Fog can change gameplay visibility.
+
+| Sunny rooftop | Rain and fog on the rooftop |
+|---|---|
+| [![Sunny rooftop](docs/screenshots/weather-roof-sunny.jpg)](docs/screenshots/weather-roof-sunny.jpg) | [![Rain and fog](docs/screenshots/weather-roof-rain-fog.jpg)](docs/screenshots/weather-roof-rain-fog.jpg) |
+
+These gameplay captures were supplied by the user. PvZ and mod artwork remains
+the property of its respective rightsholders, not GPL-licensed project assets.
+The edition requires original game assets supplied by the player. DEB, AppImage
+and Flatpak builds have been prepared separately; committing the sources does
+not itself publish downloadable release assets. The weather edition has been
+exercised by the user, but full gameplay, audio, GPUs and all distributions are
+not verified. Flashing lightning can affect photosensitive players. Build and
+profile details: [weather-0.9.6](weather-0.9.6/README.md). Standard CI still
+builds the ordinary launcher, not this edition.
+
 ## Sunlight & Moonlight preview 0.9.4
 
 An experimental, separate edition adds warm rays and approximate animated

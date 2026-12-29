@@ -1,0 +1,355 @@
+--- a/src/Lawn/Board.cpp
++++ b/src/Lawn/Board.cpp
+@@ -20,13 +20,17 @@
+  */
+ 
+ #include <time.h>
++#include <cstdlib>
++#include <cstring>
+ #include <algorithm>
+ #include <SDL.h>
+ #include <format>
+ #include "ZenGarden.h"
+ #include "BoardInclude.h"
+ #include "LawnCommon.h"
++#include "LightingProfiles.h"
+ #include "graphics/GLInterface.h"
++#include "graphics/GLImage.h"
+ #include "System/Music.h"
+ #include "System/SaveGame.h"
+ #include "Widget/LawnDialog.h"
+@@ -6463,8 +6467,50 @@
+ 			break;
+ 
+ 		case RenderObjectType::RENDER_ITEM_BACKDROP:
++		{
+ 			DrawBackdrop(g);
++			const char* sunlight = std::getenv("PVZ_SUNLIGHT_PREVIEW");
++			const LightingProfile lighting = GetLightingProfile(mBackground);
++			if (sunlight && std::strcmp(sunlight, "1") == 0 &&
++			    lighting.theme >= 0 &&
++			    mApp->mGameScene == GameScenes::SCENE_PLAYING && mApp->mGLInterface &&
++			    g->mDestImage == mApp->mGLInterface->GetScreenImage())
++			{
++				// Dim only the scenery, before sprites and HUD are drawn.
++				Graphics shade(*g);
++				shade.SetDrawMode(Graphics::DRAWMODE_NORMAL);
++				shade.SetColor(Color(0, 0, 0, lighting.backdropShade));
++				shade.FillRect(0, 95, 800, mBackground == BACKGROUND_1_DAY ? 470 : 505);
++				// Re-draw animated body sprites into projected, translucent shadows.
++				// This is an approximate projection; not physically accurate shadow mapping.
++				if (lighting.shadowOpacity > 0.0f)
++				{
++				for (Plant* plant : mPlants)
++				{
++					if (plant->mDead || !plant->mVisible || plant->mSquished ||
++					    plant->mOnBungeeState != PlantOnBungeeState::NOT_ON_BUNGEE) continue;
++					Reanimation* body = mApp->ReanimationTryToGet(plant->mBodyReanimID);
++					if (!body) continue;
++					Graphics sg(*g); sg.Translate(plant->mX, plant->mY);
++					mApp->mGLInterface->BeginProjectedShadow(g->mTransY + plant->mY + 68.0f, lighting.shadowOpacity);
++					body->Draw(&sg);
++					mApp->mGLInterface->EndProjectedShadow();
++				}
++				for (Zombie* zombie : mZombies)
++				{
++					if (zombie->mDead || !zombie->mVisible || zombie->mZombieType == ZombieType::ZOMBIE_BOSS ||
++					    (StageHasPool() && zombie->mInPool)) continue;
++					Reanimation* body = mApp->ReanimationTryToGet(zombie->mBodyReanimID);
++					if (!body) continue;
++					Graphics sg(*g); sg.Translate(zombie->mX, zombie->mY);
++					mApp->mGLInterface->BeginProjectedShadow(g->mTransY + zombie->mY + 110.0f, lighting.shadowOpacity);
++					body->Draw(&sg);
++					mApp->mGLInterface->EndProjectedShadow();
++				}
++				}
++			}
+ 			break;
++		}
+ 
+ 		case RenderObjectType::RENDER_ITEM_DOOR_MASK:
+ 			DrawHouseDoorTop(g);
+@@ -6475,8 +6521,22 @@
+ 			break;
+ 
+ 		case RenderObjectType::RENDER_ITEM_TOP_UI:
++		{
++			const char* sunlight = std::getenv("PVZ_SUNLIGHT_PREVIEW");
++			const LightingProfile lighting = GetLightingProfile(mBackground);
++			if (sunlight && std::strcmp(sunlight, "1") == 0 &&
++			    lighting.theme >= 0 &&
++			    mApp->mGameScene == GameScenes::SCENE_PLAYING && mApp->mGLInterface &&
++			    g->mDestImage == mApp->mGLInterface->GetScreenImage())
++			{
++				mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY, lighting.theme);
++				// Fog levels draw the top-right UI inside DrawUITop instead.
++				// Otherwise restore it above the corner light as in shadow3.
++				if (!StageHasFog()) DrawTopRightUI(g);
++			}
+ 			DrawUITop(g);
+ 			break;
++		}
+ 
+ 		case RenderObjectType::RENDER_ITEM_FOG:
+ 			DrawFog(g);
+--- a/src/SexyAppFramework/graphics/GLInterface.cpp
++++ b/src/SexyAppFramework/graphics/GLInterface.cpp
+@@ -84,8 +84,10 @@
+ static int gPrimitiveStart;
+ static GLenum gVertexMode;
+ static GLuint gProgram;
++static GLuint gSunlightProgram = 0;
++static bool gSunlightAttempted = false;
+ static GLuint gVbo;
+-static GLint gUfViewProjMtx, gUfTexture, gUfUseTexture, gUfUvBounds, gUfClampUvEnabled, gUfMixedBlend;
++static GLint gUfViewProjMtx, gUfTexture, gUfUseTexture, gUfUvBounds, gUfClampUvEnabled, gUfMixedBlend, gUfProjectedShadow;
+ 
+ struct GfxDrawState
+ {
+@@ -251,11 +253,14 @@
+ 	}
+ }
+ 
++#include "SunlightShader.h"
++
+ // Unified GLSL body; VERT_IN / V2F / FRAG_OUT / TEX2D macros from GLPlatform.h.
+ static constexpr const char *SHADER_CODE = R"DELIMITER(
+ V2F vec4 v_color;
+ V2F vec2 v_uv;
+ V2F float v_additive;
++uniform vec2 u_projectedShadow; // ground Y, opacity; opacity=0 disables
+ 
+ #ifdef VERTEX
+ 	uniform mat4 u_viewProj;
+@@ -266,7 +271,13 @@
+ 		v_color = a_color;
+ 		v_uv = a_uv;
+ 		v_additive = a_position.z;
+-		gl_Position = u_viewProj * vec4(a_position.xy, 0.0, 1.0);
++		vec2 p = a_position.xy;
++		if (u_projectedShadow.y > 0.0) {
++			float height = u_projectedShadow.x - p.y;
++			p.x -= height * 0.82;
++			p.y = u_projectedShadow.x + height * 0.30;
++		}
++		gl_Position = u_viewProj * vec4(p, 0.0, 1.0);
+ 	}
+ #endif
+ #ifdef FRAGMENT
+@@ -287,6 +298,8 @@
+ 			if (v_additive != 0.0)
+ 				fragColor.a = 0.0;
+ 		}
++		if (u_projectedShadow.y > 0.0)
++			fragColor = vec4(0.0, 0.0, 0.0, fragColor.a * u_projectedShadow.y);
+ 		FRAG_OUT = fragColor;
+ 	}
+ #endif
+@@ -356,6 +369,26 @@
+ 	return prog;
+ }
+ 
++// Optional lighting must never abort the game if a driver rejects it.
++static GLuint TryLoadSunlightShader()
++{
++    const char* version = gDesktopGLFallback ? "#version 120\n" : "#version 100\nprecision mediump float;\n";
++    const char* vs[] = {version, GLSL_VERT_MACROS "#define VERTEX\n", SUNLIGHT_SHADER_CODE};
++    const char* fs[] = {version, GLSL_FRAG_MACROS "#define FRAGMENT\n", SUNLIGHT_SHADER_CODE};
++    GLuint vert = glCreateShader(GL_VERTEX_SHADER), frag = glCreateShader(GL_FRAGMENT_SHADER);
++    GLint okv = 0, okf = 0;
++    glShaderSource(vert, 3, vs, nullptr); glCompileShader(vert); glGetShaderiv(vert, GL_COMPILE_STATUS, &okv);
++    glShaderSource(frag, 3, fs, nullptr); glCompileShader(frag); glGetShaderiv(frag, GL_COMPILE_STATUS, &okf);
++    if (!okv || !okf) { glDeleteShader(vert); glDeleteShader(frag); Sexy::LogInfoLn("Sunlight shader unavailable; using normal rendering"); return 0; }
++    GLuint prog = glCreateProgram();
++    glAttachShader(prog, vert); glAttachShader(prog, frag);
++    glBindAttribLocation(prog, 0, "a_position"); glBindAttribLocation(prog, 2, "a_uv");
++    glLinkProgram(prog); glDeleteShader(vert); glDeleteShader(frag);
++    GLint linked = 0; glGetProgramiv(prog, GL_LINK_STATUS, &linked);
++    if (!linked) { glDeleteProgram(prog); Sexy::LogInfoLn("Sunlight shader link failed; using normal rendering"); return 0; }
++    return prog;
++}
++
+ // Orthographic projection
+ static void MakeOrthoMatrix(float l, float r, float b, float t, float n, float f, float* m)
+ {
+@@ -1195,6 +1228,42 @@
+ 	}
+ }
+ 
++void GLInterface::BeginProjectedShadow(float theGroundY, float theOpacity)
++{
++    GfxFlush();
++    glUniform2f(gUfProjectedShadow, theGroundY, theOpacity);
++}
++
++void GLInterface::EndProjectedShadow()
++{
++    GfxFlush();
++    glUniform2f(gUfProjectedShadow, 0.0f, 0.0f);
++}
++
++void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme)
++{
++    if (!gSunlightAttempted) { gSunlightAttempted = true; gSunlightProgram = TryLoadSunlightShader(); }
++    if (!gSunlightProgram) return;
++    // Flush existing batch before changing program/blending, then force normal
++    // state to be reapplied on the next batch. Keep the current framebuffer.
++    GfxFlush();
++    glUseProgram(gSunlightProgram);
++    float ortho[16]; MakeOrthoMatrix(0, (float)mWidth, (float)mHeight, 0, -10, 10, ortho);
++    glUniformMatrix4fv(glGetUniformLocation(gSunlightProgram, "u_viewProj"), 1, GL_FALSE, ortho);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_time"), (SDL_GetTicks() % 100000u) * 0.001f);
++    glUniform1i(glGetUniformLocation(gSunlightProgram, "u_lightTheme"), theTheme);
++    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
++    const float x0 = ox, x1 = ox + 800.0f, y0 = oy, y1 = oy + 565.0f;
++    GLVertex v[4] = {{x0,y0,0,0xffffffffu,0,0},{x0,y1,0,0xffffffffu,0,1},
++                     {x1,y0,0,0xffffffffu,1,0},{x1,y1,0,0xffffffffu,1,1}};
++    glBindBuffer(GL_ARRAY_BUFFER, gVbo);
++    glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_DYNAMIC_DRAW);
++    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++    glUseProgram(gProgram);
++    gAppliedStateValid = false;
++    gAppliedTextureValid = false;
++}
++
+ void GLInterface::SetDrawMode(int theDrawMode)
+ {
+ 	if (theDrawMode == Graphics::DRAWMODE_NORMAL)
+@@ -1277,6 +1346,8 @@
+ 	GfxFlush();
+ 	PlatformGLInit();
+ 
++	gSunlightProgram = 0;
++	gSunlightAttempted = false;
+ 	gProgram = shaderLoad(SHADER_CODE);
+ 	if (gProgram == 0)
+ 		return 0;
+@@ -1286,6 +1357,7 @@
+ 	gUfUvBounds    = glGetUniformLocation(gProgram, "u_uvBounds");
+ 	gUfClampUvEnabled = glGetUniformLocation(gProgram, "u_clampUvEnabled");
+ 	gUfMixedBlend  = glGetUniformLocation(gProgram, "u_mixedBlend");
++	gUfProjectedShadow = glGetUniformLocation(gProgram, "u_projectedShadow");
+ 
+ 	glGenBuffers(1, &gVbo);
+ 	glBindBuffer(GL_ARRAY_BUFFER, gVbo);
+@@ -1320,6 +1392,7 @@
+ 	glUniform1i(gUfTexture, 0);
+ 	glUniform1i(gUfClampUvEnabled, 1);
+ 	glUniform1i(gUfMixedBlend, 0);
++	glUniform2f(gUfProjectedShadow, 0.0f, 0.0f);
+ 	gDrawState = {};
+ 	gAppliedStateValid = false;
+ 	gAppliedTextureValid = false;
+--- a/src/SexyAppFramework/graphics/GLInterface.h
++++ b/src/SexyAppFramework/graphics/GLInterface.h
+@@ -213,6 +213,10 @@
+ 	typedef std::list<SexyMatrix3> TransformStack;
+ 	TransformStack mTransformStack;
+ 
++	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0);
++	void BeginProjectedShadow(float theGroundY, float theOpacity = 0.25f);
++	void EndProjectedShadow();
++
+ 	void					SetDrawMode(int theDrawMode);
+ 
+ public:
+--- /dev/null
++++ b/src/Lawn/LightingProfiles.h
+@@ -0,0 +1,28 @@
++#ifndef PVZ_LIGHTING_PROFILES_H
++#define PVZ_LIGHTING_PROFILES_H
++#include "ConstEnums.h"
++// Adventure backgrounds plus gentler ambient light for four special backdrops.
++// 0=day, 1=moon, 2=fog, 3=boss, 4=greenhouse, 5=mushroom, 6=aquarium, 7=tree.
++struct LightingProfile {
++    int theme;
++    int backdropShade;
++    float shadowOpacity;
++};
++constexpr LightingProfile GetLightingProfile(BackgroundType background) {
++    switch (background) {
++    case BACKGROUND_1_DAY: return {0, 40, 0.25f};
++    case BACKGROUND_2_NIGHT: return {1, 0, 0.15f};
++    case BACKGROUND_3_POOL: return {0, 28, 0.22f};
++    case BACKGROUND_4_FOG: return {2, 0, 0.11f};
++    case BACKGROUND_5_ROOF: return {0, 35, 0.22f};
++    case BACKGROUND_6_BOSS: return {3, 0, 0.13f};
++    // Special scenes receive gentler ambient light without projected shadows;
++    // their perspective/grounding differs from the normal adventure lawn.
++    case BACKGROUND_GREENHOUSE: return {4, 0, 0.0f};
++    case BACKGROUND_MUSHROOM_GARDEN: return {5, 0, 0.0f};
++    case BACKGROUND_ZOMBIQUARIUM: return {6, 0, 0.0f};
++    case BACKGROUND_TREEOFWISDOM: return {7, 0, 0.0f};
++    default: return {-1, 0, 0.0f};
++    }
++}
++#endif
+--- /dev/null
++++ b/src/SexyAppFramework/graphics/SunlightShader.h
+@@ -0,0 +1,66 @@
++#ifndef PVZ_SUNLIGHT_SHADER_H
++#define PVZ_SUNLIGHT_SHADER_H
++// Original procedural lighting code; no third-party shader source included.
++// GLSL ES 1.00 / GLSL 1.20; draws an additive screen-space overlay.
++static constexpr const char* SUNLIGHT_SHADER_CODE = R"GLSL(
++V2F vec2 v_uv;
++#ifdef VERTEX
++uniform mat4 u_viewProj;
++VERT_IN vec3 a_position;
++VERT_IN vec2 a_uv;
++void main() {
++    v_uv = a_uv;
++    gl_Position = u_viewProj * vec4(a_position.xy, 0.0, 1.0);
++}
++#endif
++#ifdef FRAGMENT
++uniform float u_time;
++uniform int u_lightTheme; // 0=day, 1=night, 2=fog, 3=boss, 4..7=special
++float ray(float angle, float center, float width) {
++    float d = (angle - center) / width;
++    return exp(-d * d);
++}
++void main() {
++    // Screen-space approximation, not occlusion-based volumetric lighting.
++    vec2 uv = v_uv;
++    vec2 toSun = vec2((1.00 - uv.x) * 1.12, uv.y + 0.001);
++    float angle = atan(toSun.x, toSun.y);
++    float distanceFromSun = length(toSun);
++    float shimmer = 0.94 + 0.06 * sin(u_time * 0.45);
++    float beams = 0.35 * ray(angle, 0.33, 0.075)
++                + 0.28 * ray(angle, 0.57, 0.070)
++                + 0.34 * ray(angle, 0.82, 0.080)
++                + 0.25 * ray(angle, 1.08, 0.065)
++                + 0.16 * ray(angle, 1.28, 0.070);
++    beams *= 0.62 * shimmer * (1.0 - 0.42 * smoothstep(0.3, 1.4, distanceFromSun));
++    // Place the luminous core against the top-right edge of the game screen. A tight
++    // core and a low-intensity halo avoid brightening the entire lawn.
++    vec2 corePos = vec2((1.00 - uv.x) * 1.12, uv.y - 0.015);
++    float coreDistance = dot(corePos, corePos);
++    float glow = 0.58 * exp(-25.0 * coreDistance) + 0.12 * exp(-5.5 * coreDistance);
++    // Keep left-side seed-bank area clear while letting the glow rise
++    // into the upper-right corner behind the top-level menu.
++    float fieldFade = smoothstep(0.15, 0.19, uv.y);
++    float cornerMask = smoothstep(0.75, 0.86, uv.x);
++    float topFade = 1.0;
++    float bottomFade = 1.0 - smoothstep(0.90, 1.0, uv.y);
++    float alpha = clamp((beams * fieldFade + glow * mix(fieldFade, topFade, cornerMask)) * bottomFade, 0.0, 0.65);
++    if (u_lightTheme == 0) {
++        // Keep the previously approved daytime appearance unchanged.
++        FRAG_OUT = vec4(1.0, 0.79, 0.44, alpha);
++    } else if (u_lightTheme == 4 || u_lightTheme == 7) {
++        // Softer warmth for the greenhouse and Tree of Wisdom.
++        FRAG_OUT = vec4(1.0, 0.79, 0.44, alpha * 0.42);
++    } else {
++        // Cool moonlight; fog and special scenes remain more subdued.
++        // This does not replace the fog layer or simulate occlusion.
++        float strength = u_lightTheme == 1 ? 0.72 :
++                         (u_lightTheme == 2 ? 0.48 :
++                         (u_lightTheme == 3 ? 0.58 :
++                         (u_lightTheme == 5 ? 0.40 : 0.32)));
++        FRAG_OUT = vec4(0.38, 0.63, 1.0, alpha * strength);
++    }
++}
++#endif
++)GLSL";
++#endif

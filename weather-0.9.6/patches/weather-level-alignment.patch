@@ -1,0 +1,13 @@
+--- a/src/Lawn/Widget/GameSelector.cpp
++++ b/src/Lawn/Widget/GameSelector.cpp
+@@ -655,8 +655,8 @@
+ 			// The PVZ2PAK tombstone puts LEVEL much lower than the original.
+ 			// Keep the stage/sublevel together on its Adventure plaque.
+ 			std::string aLevelText = std::format("{}-{}", aStage, aSub);
+-			int aX = static_cast<int>(aTransAreaX + 532.0f);
+-			int aY = static_cast<int>(aTransAreaY + 133.0f);
++			int aX = static_cast<int>(aTransAreaX + 500.0f);
++			int aY = static_cast<int>(aTransAreaY + 137.0f);
+ 			PvzpDrawString(g, aLevelText, aX + 1, aY + 1, FONT_DWARVENTODCRAFT12,
+ 				Color(0, 0, 0), DrawStringJustification::DS_ALIGN_CENTER);
+ 			PvzpDrawString(g, aLevelText, aX, aY, FONT_DWARVENTODCRAFT12,

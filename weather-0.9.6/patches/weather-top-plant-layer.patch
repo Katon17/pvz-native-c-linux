@@ -1,0 +1,26 @@
+--- a/src/Lawn/Board.cpp
++++ b/src/Lawn/Board.cpp
+@@ -6615,6 +6615,23 @@
+ 					    mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY, 1,
+ 					        0, 0, 0, 0, 0, 0, 0, 0, moonLight);
+ 					DrawUIBottom(g); DrawUICoinBank(g);
++					// Original PvZ draws the seed bank below plants. Our weather HUD
++					// redraw was covering the tops of row-zero plants. Restore only
++					// their overlap with the bank, in the original sorted order;
++					// do not redraw their bodies or change hit testing / grid positions.
++					if (mSeedBank && mSeedBank->mVisible && mSeedBank->mWidth > 0 && mSeedBank->mHeight > 0) {
++						for (int itemIndex = 0; itemIndex < aRenderItemCount; ++itemIndex) {
++							const RenderItem& item = aRenderList[itemIndex];
++							if (item.mRenderObjectType != RenderObjectType::RENDER_ITEM_PLANT ||
++							    !item.mPlant || item.mPlant->mRow != 0) continue;
++							Graphics clipped(*g);
++							clipped.ClipRect(mSeedBank->mX, mSeedBank->mY, mSeedBank->mWidth, mSeedBank->mHeight);
++							if (item.mPlant->BeginDraw(&clipped)) {
++								item.mPlant->Draw(&clipped);
++								item.mPlant->EndDraw(&clipped);
++							}
++						}
++					}
+ 				} else if (lightEnabled) {
+ 					mApp->mGLInterface->DrawSunlightOverlay(g->mTransX, g->mTransY, lighting.theme);
+ 					if (!StageHasFog()) DrawTopRightUI(g);

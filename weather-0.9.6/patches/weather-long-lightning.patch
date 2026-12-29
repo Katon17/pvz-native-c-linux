@@ -1,0 +1,46 @@
+--- a/src/Lawn/WeatherStormState.h
++++ b/src/Lawn/WeatherStormState.h
+@@ -8,22 +8,29 @@
+     int flashTicks = 0;
+     int thunderTicks = -1;
+     unsigned strikeNumber = 0;
+-    void Reset() { nextStrike=300; flashTicks=0; thunderTicks=-1; strikeNumber=0; }
++    bool sustainedFlash = false;
++    void Reset() { nextStrike=300; flashTicks=0; thunderTicks=-1; strikeNumber=0; sustainedFlash=false; }
+     // Returns true once when the delayed thunder should play.
+-    bool Tick(bool enabled, bool paused) {
++    bool Tick(bool enabled, bool paused, bool sustained = false) {
+         if (!enabled) { Reset(); return false; }
+         if (paused) return false;
+         bool thunder = false;
+         if (flashTicks > 0) --flashTicks;
+         if (thunderTicks > 0 && --thunderTicks == 0) { thunder=true; thunderTicks=-1; }
+         if (--nextStrike <= 0) {
+-            ++strikeNumber; flashTicks=18; thunderTicks=55;
++            ++strikeNumber; sustainedFlash=sustained;
++            // The blackout-night strike illuminates the lawn for three seconds,
++            // with thunder at its onset, unlike the ordinary storm pulse.
++            flashTicks=sustainedFlash ? 300 : 18;
++            thunderTicks=sustainedFlash ? 1 : 55;
+             nextStrike=650 + static_cast<int>((strikeNumber * 379u) % 551u);
+         }
+         return thunder;
+     }
+     float Flash() const {
+         if (flashTicks <= 0) return 0.0f;
++        if (sustainedFlash)
++            return std::min(1.0f, std::min(flashTicks / 50.0f, (300 - flashTicks) / 10.0f));
+         return std::min(1.0f, std::min(flashTicks / 5.0f, (18 - flashTicks) / 4.0f));
+     }
+ };
+--- a/src/Lawn/DynamicWeatherState.h
++++ b/src/Lawn/DynamicWeatherState.h
+@@ -43,7 +43,7 @@
+         constexpr float fogSpeed=1.0f/1600.0f;
+         fog=fogWanted?std::min(1.0f,fog+fogSpeed):std::max(0.0f,fog-fogSpeed);
+         clear=approach(clear,(!nativeStorm && !fogWanted && (phase==DAY||phase==NIGHT))?1.0f:0.0f);
+-        return lightning.Tick(!nativeStorm && storm>0.5f,false);
++        return lightning.Tick(!nativeStorm && storm>0.5f,false, phase==BLACKOUT_STORM);
+     }
+     float Night() const { return night; }
+ };

@@ -1,0 +1,249 @@
+--- a/src/Lawn/Board.cpp
++++ b/src/Lawn/Board.cpp
+@@ -29,6 +29,7 @@
+ #include "BoardInclude.h"
+ #include "LawnCommon.h"
+ #include "LightingProfiles.h"
++#include "WeatherStormState.h"
+ #include "graphics/GLInterface.h"
+ #include "graphics/GLImage.h"
+ #include "System/Music.h"
+@@ -74,8 +75,53 @@
+ 
+ bool gShownMoreSunTutorial = false;
+ 
++namespace {
++// Runtime-only, not in Board's raw legacy save layout. PvZ has one board.
++WeatherStormState gWeatherStorm;
++const Board* gWeatherOwner = nullptr;
++bool gWeatherOwnsRainAudio = false;
++
++bool WeatherRainEnabled(const Board* board)
++{
++    const char* rain = std::getenv("PVZ_RAIN_PREVIEW");
++    return rain && std::strcmp(rain, "1") == 0 && board->mApp &&
++        board->mApp->mGameScene == GameScenes::SCENE_PLAYING &&
++        board->mBackground >= BACKGROUND_1_DAY && board->mBackground <= BACKGROUND_6_BOSS;
++}
++
++void UpdateWeatherStorm(Board* board)
++{
++    if (gWeatherOwner != board) { gWeatherOwner=board; gWeatherStorm.Reset(); gWeatherOwnsRainAudio=false; }
++    const bool enabled = WeatherRainEnabled(board);
++    auto* app = board->mApp;
++    const bool nativeWeather = app->IsStormyNightLevel() ||
++        app->mGameMode == GameMode::GAMEMODE_CHALLENGE_RAINING_SEEDS;
++    if (!enabled) {
++        if (gWeatherOwnsRainAudio && app->mSoundSystem && app->mSoundManager) {
++            app->mSoundSystem->StopFoley(FoleyType::FOLEY_RAIN);
++            gWeatherOwnsRainAudio=false;
++        }
++        gWeatherStorm.Tick(false, false);
++        return;
++    }
++    // Native storm modes already manage their own rain and thunder.
++    if (!board->mPaused && !nativeWeather && !gWeatherOwnsRainAudio &&
++        app->mSoundSystem && app->mSoundManager && !app->mMuteSoundsForCutscene &&
++        !app->mSoundSystem->IsFoleyPlaying(FoleyType::FOLEY_RAIN)) {
++        app->PlayFoley(FoleyType::FOLEY_RAIN);
++        gWeatherOwnsRainAudio=app->mSoundSystem->IsFoleyPlaying(FoleyType::FOLEY_RAIN);
++    }
++    const bool thunder = gWeatherStorm.Tick(!nativeWeather, board->mPaused);
++    if (thunder && app->mSoundSystem && app->mSoundManager && !app->mMuteSoundsForCutscene)
++        app->PlayFoleyPitch(FoleyType::FOLEY_THUNDER, 0.0f);
++}
++}
++
+ Board::Board(LawnApp* theApp)
+ {
++	gWeatherOwner = this;
++	gWeatherStorm.Reset();
++	gWeatherOwnsRainAudio = false;
+ 	mApp = theApp;
+ 	mApp->mBoard = this;
+ 
+@@ -255,6 +301,7 @@
+ 		mChallenge->TreeOfWisdomLeave();
+ 
+ 	mApp->mSoundSystem->StopFoley(FoleyType::FOLEY_RAIN);
++	if (gWeatherOwner == this) { gWeatherOwner=nullptr; gWeatherOwnsRainAudio=false; gWeatherStorm.Reset(); }
+ 	mApp->mZenGarden->mBoard = nullptr;
+ 	mApp->CrazyDaveDie();
+ 	mApp->mEffectSystem->EffectSystemFreeAll();
+@@ -5715,6 +5762,7 @@
+ 	MarkDirty();
+ 
+ 	mBoardUpdateCounter++;
++	UpdateWeatherStorm(this);
+ 	mCutScene->Update();
+ 	UpdateMousePosition();
+ 	if (mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_ZEN_GARDEN)
+@@ -6480,7 +6528,10 @@
+ 				Graphics shade(*g);
+ 				shade.SetDrawMode(Graphics::DRAWMODE_NORMAL);
+ 				shade.SetColor(Color(0, 0, 0, lighting.backdropShade));
+-				shade.FillRect(0, 95, 800, mBackground == BACKGROUND_1_DAY ? 470 : 505);
++				// Rain's full-screen tint replaces this daylight-only rectangle;
++				// otherwise its y=95 edge remains visible across the sky.
++				if (!WeatherRainEnabled(this))
++					shade.FillRect(0, 95, 800, mBackground == BACKGROUND_1_DAY ? 470 : 505);
+ 				// Re-draw animated body sprites into projected, translucent shadows.
+ 				// This is an approximate projection; not physically accurate shadow mapping.
+ 				if (lighting.shadowOpacity > 0.0f)
+@@ -6523,12 +6574,9 @@
+ 		case RenderObjectType::RENDER_ITEM_TOP_UI:
+ 		{
+ 			const char* sunlight = std::getenv("PVZ_SUNLIGHT_PREVIEW");
+-			const char* rain = std::getenv("PVZ_RAIN_PREVIEW");
+ 			const LightingProfile lighting = GetLightingProfile(mBackground);
+ 			const bool lightEnabled = sunlight && std::strcmp(sunlight, "1") == 0 && lighting.theme >= 0;
+-			// Restrict this experimental rain to the six outdoor adventure backgrounds.
+-			const bool rainEnabled = rain && std::strcmp(rain, "1") == 0 &&
+-			    mBackground >= BACKGROUND_1_DAY && mBackground <= BACKGROUND_6_BOSS;
++			const bool rainEnabled = WeatherRainEnabled(this);
+ 			if ((lightEnabled || rainEnabled) &&
+ 			    mApp->mGameScene == GameScenes::SCENE_PLAYING && mApp->mGLInterface &&
+ 			    g->mDestImage == mApp->mGLInterface->GetScreenImage())
+@@ -6540,7 +6588,8 @@
+ 				if (rainEnabled)
+ 				{
+ 					// Screen coordinates avoid a visible rectangle when the board pans.
+-					mApp->mGLInterface->DrawSunlightOverlay(0.0f, 0.0f, StageIsNight() ? 9 : 8);
++					mApp->mGLInterface->DrawSunlightOverlay(0.0f, 0.0f, StageIsNight() ? 9 : 8,
++					    gWeatherStorm.Flash(), static_cast<float>(gWeatherStorm.strikeNumber % 7));
+ 					// The weather pass covers the whole game view; redraw HUD above it.
+ 					DrawUIBottom(g);
+ 					DrawUICoinBank(g);
+--- a/src/SexyAppFramework/graphics/GLInterface.cpp
++++ b/src/SexyAppFramework/graphics/GLInterface.cpp
+@@ -1240,7 +1240,7 @@
+     glUniform2f(gUfProjectedShadow, 0.0f, 0.0f);
+ }
+ 
+-void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme)
++void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme, float theFlash, float theStrikeSeed)
+ {
+     if (!gSunlightAttempted) { gSunlightAttempted = true; gSunlightProgram = TryLoadSunlightShader(); }
+     if (!gSunlightProgram) return;
+@@ -1253,6 +1253,8 @@
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_time"),
+         (SDL_GetTicks() % (theTheme >= 8 ? 8000u : 100000u)) * 0.001f);
+     glUniform1i(glGetUniformLocation(gSunlightProgram, "u_lightTheme"), theTheme);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_weatherFlash"), theFlash);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_weatherSeed"), theStrikeSeed);
+     // Rain uses a translucent overcast tint; light remains additive as before.
+     glBlendFunc(GL_SRC_ALPHA, theTheme >= 8 ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE);
+     const float x0 = ox, x1 = ox + 800.0f, y0 = oy, y1 = oy + (theTheme >= 8 ? 600.0f : 565.0f);
+--- a/src/SexyAppFramework/graphics/GLInterface.h
++++ b/src/SexyAppFramework/graphics/GLInterface.h
+@@ -213,7 +213,7 @@
+ 	typedef std::list<SexyMatrix3> TransformStack;
+ 	TransformStack mTransformStack;
+ 
+-	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0);
++	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0, float theFlash = 0.0f, float theStrikeSeed = 0.0f);
+ 	void BeginProjectedShadow(float theGroundY, float theOpacity = 0.25f);
+ 	void EndProjectedShadow();
+ 
+--- a/src/SexyAppFramework/graphics/SunlightShader.h
++++ b/src/SexyAppFramework/graphics/SunlightShader.h
+@@ -16,6 +16,8 @@
+ #ifdef FRAGMENT
+ uniform float u_time;
+ uniform int u_lightTheme; // 0=day, 1=night, 2=fog, 3=boss, 4..7=special, 8=rain day, 9=rain night
++uniform float u_weatherFlash; // 0 normally; gentle, short envelope during lightning
++uniform float u_weatherSeed;
+ float ray(float angle, float center, float width) {
+     float d = (angle - center) / width;
+     return exp(-d * d);
+@@ -25,6 +27,32 @@
+     vec2 v = fract(cell * vec2(0.1031, 0.11369));
+     return fract((v.x + 0.13) * (v.y + 0.31) * 7.31);
+ }
++float cloudNoise(vec2 p) {
++    vec2 c = floor(p), f = fract(p);
++    f = f * f * (3.0 - 2.0 * f);
++    return mix(mix(rainHash(c), rainHash(c + vec2(1.0, 0.0)), f.x),
++               mix(rainHash(c + vec2(0.0, 1.0)), rainHash(c + vec2(1.0, 1.0)), f.x), f.y);
++}
++float segmentLine(vec2 p, vec2 a, vec2 b) {
++    vec2 ap = p - a, ab = b - a;
++    float t = clamp(dot(ap, ab) / max(dot(ab, ab), 0.00001), 0.0, 1.0);
++    return length(ap - ab * t);
++}
++float lightningBolt(vec2 uv, float seed) {
++    // Forked procedural streak in the upper view, hidden when the flash is off.
++    float bx = 0.28 + fract(seed * 0.173 + 0.21) * 0.52;
++    vec2 p = vec2(uv.x * 1.333, uv.y);
++    vec2 a = vec2(bx * 1.333, -0.02);
++    vec2 b = vec2((bx + 0.035) * 1.333, 0.085);
++    vec2 c = vec2((bx - 0.004) * 1.333, 0.16);
++    vec2 d = vec2((bx + 0.040) * 1.333, 0.23);
++    vec2 e = vec2((bx + 0.012) * 1.333, 0.34);
++    vec2 fork = vec2((bx + 0.078) * 1.333, 0.255);
++    float line = min(min(segmentLine(p,a,b), segmentLine(p,b,c)),
++                     min(segmentLine(p,c,d), segmentLine(p,d,e)));
++    line = min(line, segmentLine(p,c,fork) * 1.3);
++    return (1.0 - smoothstep(0.0010, 0.0038, line)) * (1.0 - smoothstep(0.30, 0.37, uv.y));
++}
+ float rainLayer(vec2 uv, float t, vec2 grid, float fallSpeed, float period, float shear) {
+     vec2 p = vec2((uv.x - uv.y * shear) * grid.x, uv.y * grid.y - t * fallSpeed);
+     vec2 cell = floor(p);
+@@ -63,12 +91,20 @@
+                                   vec2(29.0, 10.0), 5.25, 42.0, 0.08);
+         float splash = rainSplash(uv, t);
+         float streak = clamp(nearRain * 0.48 + farRain * 0.27 + splash * 0.40, 0.0, 0.72);
+-        float base = u_lightTheme == 9 ? 0.24 : 0.34;
+-        vec3 cloud = u_lightTheme == 9 ? vec3(0.04, 0.065, 0.11) : vec3(0.12, 0.16, 0.20);
++        // Smooth cloudy sky treatment, no hard horizontal mask edge.
++        float sky = 1.0 - smoothstep(0.08, 0.52, uv.y);
++        float cloudPattern = cloudNoise(uv * vec2(4.0, 3.0) + vec2(t * 0.025, 0.0));
++        float base = (u_lightTheme == 9 ? 0.31 : 0.39) + sky * (0.075 + 0.08 * cloudPattern);
++        vec3 cloud = u_lightTheme == 9 ? vec3(0.035, 0.05, 0.08) : vec3(0.07, 0.09, 0.12);
+         vec3 water = u_lightTheme == 9 ? vec3(0.47, 0.63, 0.78) : vec3(0.72, 0.78, 0.82);
+         float a = base + streak * (1.0 - base);
+-        vec3 composite = (cloud * base + water * streak * (1.0 - base)) / max(a, 0.001);
+-        FRAG_OUT = vec4(composite, a);
++        vec3 premul = cloud * base + water * streak * (1.0 - base);
++        float flash = clamp(u_weatherFlash, 0.0, 1.0);
++        float bolt = lightningBolt(uv, u_weatherSeed);
++        float lightning = clamp(flash * (0.18 + bolt * 0.65), 0.0, 0.83);
++        premul += vec3(0.79, 0.85, 0.95) * lightning * (1.0 - a);
++        a += lightning * (1.0 - a);
++        FRAG_OUT = vec4(premul / max(a, 0.001), a);
+         return;
+     }
+     // Screen-space approximation, not occlusion-based volumetric lighting.
+--- /dev/null
++++ b/src/Lawn/WeatherStormState.h
+@@ -0,0 +1,30 @@
++#ifndef PVZ_WEATHER_STORM_STATE_H
++#define PVZ_WEATHER_STORM_STATE_H
++#include <algorithm>
++// Runtime-only state: deliberately kept outside Board and its legacy save layout.
++// One gentle pulse, followed by thunder; no game RNG and no persistent save data.
++struct WeatherStormState {
++    int nextStrike = 650;
++    int flashTicks = 0;
++    int thunderTicks = -1;
++    unsigned strikeNumber = 0;
++    void Reset() { nextStrike=650; flashTicks=0; thunderTicks=-1; strikeNumber=0; }
++    // Returns true once when the delayed thunder should play.
++    bool Tick(bool enabled, bool paused) {
++        if (!enabled) { Reset(); return false; }
++        if (paused) return false;
++        bool thunder = false;
++        if (flashTicks > 0) --flashTicks;
++        if (thunderTicks > 0 && --thunderTicks == 0) { thunder=true; thunderTicks=-1; }
++        if (--nextStrike <= 0) {
++            ++strikeNumber; flashTicks=18; thunderTicks=55;
++            nextStrike=1200 + static_cast<int>((strikeNumber * 379u) % 701u);
++        }
++        return thunder;
++    }
++    float Flash() const {
++        if (flashTicks <= 0) return 0.0f;
++        return std::min(1.0f, std::min(flashTicks / 5.0f, (18 - flashTicks) / 4.0f));
++    }
++};
++#endif

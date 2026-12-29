@@ -1,0 +1,211 @@
+--- a/src/Lawn/DynamicWeatherState.h
++++ b/src/Lawn/DynamicWeatherState.h
+@@ -5,17 +5,17 @@
+ #include "WeatherStormState.h"
+ // Runtime-only state, not part of Board/save or the gameplay RNG.
+ struct DynamicWeatherState {
+-    enum Phase { DAY, NIGHT, CLOUDY, RAIN, STORM, PHASE_COUNT };
++    enum Phase { DAY, NIGHT, CLOUDY, RAIN, STORM, BLACKOUT_STORM, PHASE_COUNT };
+     uint32_t random = 1;
+     int phaseTicks=0;
+     Phase phase=DAY;
+-    float night=0, rain=0, storm=0, cloud=0, fog=0, clear=1, targetNight=0;
++    float night=0, rain=0, storm=0, cloud=0, fog=0, clear=1, blackout=0, targetNight=0;
+     bool fogWanted=false;
+     WeatherStormState lightning;
+     uint32_t Next() { random ^= random<<13; random ^= random>>17; random ^= random<<5; return random; }
+     void Reset(uint32_t seed, bool nativeNight) {
+         random=seed?seed:0x527ad19bu; phaseTicks=0; phase=nativeNight?NIGHT:DAY;
+-        targetNight=night=nativeNight?1.0f:0.0f; rain=storm=cloud=fog=0;clear=1;fogWanted=false;lightning.Reset();
++        targetNight=night=nativeNight?1.0f:0.0f; rain=storm=cloud=fog=blackout=0;clear=1;fogWanted=false;lightning.Reset();
+     }
+     // Choose a different phase every 60 seconds; fog is independent, but
+     // can only start while unlocked, in night/cloud/rain/storm, and not
+@@ -30,12 +30,15 @@
+             fogWanted=fogUnlocked && previousPhase!=DAY && (phase!=DAY || nativeStorm) && (Next()%100u)<10u;
+         }
+         if(!fogUnlocked || (phase==DAY && !nativeStorm)) fogWanted=false;
+-        if(phase==DAY) targetNight=0; else if(phase==NIGHT) targetNight=1;
++        if(phase==DAY) targetNight=0; else if(phase==NIGHT || phase==BLACKOUT_STORM) targetNight=1;
+         auto approach=[](float v,float target){constexpr float speed=1.0f/800.0f;return v<target?std::min(target,v+speed):std::max(target,v-speed);};
+         night=approach(night,targetNight);
+-        rain=approach(rain,(!nativeStorm && (phase==RAIN||phase==STORM))?1.0f:0.0f);
+-        storm=approach(storm,(nativeStorm||phase==STORM)?1.0f:0.0f);
++        rain=approach(rain,(!nativeStorm && (phase==RAIN||phase==STORM||phase==BLACKOUT_STORM))?1.0f:0.0f);
++        storm=approach(storm,(nativeStorm||phase==STORM||phase==BLACKOUT_STORM)?1.0f:0.0f);
+         cloud=approach(cloud,(phase==CLOUDY)?1.0f:0.0f);
++        // Native challenge storms have their own lightning; never hide them
++        // behind our blackout, whose lightning is disabled on native storms.
++        blackout=approach(blackout,(!nativeStorm && phase==BLACKOUT_STORM)?1.0f:0.0f);
+         // Give classic fog a gentler sixteen-second entrance/exit.
+         constexpr float fogSpeed=1.0f/1600.0f;
+         fog=fogWanted?std::min(1.0f,fog+fogSpeed):std::max(0.0f,fog-fogSpeed);
+--- a/src/Lawn/Board.cpp
++++ b/src/Lawn/Board.cpp
+@@ -147,7 +147,8 @@
+     const bool accelerated=board->mApp->Is3DAccelerated();
+     Image* image=accelerated ? Sexy::IMAGE_FOG : Sexy::IMAGE_FOG_SOFTWARE;
+     if (!image || image->mNumCols <= 0) return;
+-    const float alphaScale=gDynamicWeather.fog*(1.0f-gDynamicFog.blow);
++    const float blackoutVisibility=1.0f-gDynamicWeather.blackout*(1.0f-gDynamicWeather.lightning.Flash());
++    const float alphaScale=gDynamicWeather.fog*(1.0f-gDynamicFog.blow)*blackoutVisibility;
+     const float offset=(1.0f-gDynamicWeather.fog)*600.0f+gDynamicFog.blow*600.0f;
+     constexpr uint32_t period=4500;
+     const float time=static_cast<float>(board->mMainCounter % period)*PI*2;
+@@ -6663,7 +6664,7 @@
+ 					    gDynamicWeather.lightning.Flash(), float(gDynamicWeather.lightning.strikeNumber % 7),
+ 					    gDynamicWeather.Night(), gDynamicWeather.rain, gDynamicWeather.storm,
+ 					    StageIsNight() && mBackground != BACKGROUND_2_NIGHT && mBackground != BACKGROUND_4_FOG ? 1.0f : 0.0f,
+-					    effectiveFog, gDynamicWeather.clear, 1.0f, gDynamicWeather.cloud);
++					    effectiveFog, gDynamicWeather.clear, 1.0f, gDynamicWeather.cloud, gDynamicWeather.blackout);
+ 					// Reuse the approved original additive sunlight / moonlight pass.
+ 					// Fade it with the weather; keep it behind the HUD.
+ 					const float clearLight = gDynamicWeather.clear * (1.0f - gDynamicWeather.rain) *
+@@ -6689,7 +6690,7 @@
+ 						    gDynamicWeather.storm, gDynamicWeather.cloud, gDynamicWeather.lightning.Flash(),
+ 						    float(gDynamicWeather.lightning.strikeNumber % 7),
+ 						    StageIsNight() && mBackground != BACKGROUND_2_NIGHT && mBackground != BACKGROUND_4_FOG ? 1.0f : 0.0f,
+-						    dayLight, moonLight, float(g->mTransX), float(g->mTransY));
++						    dayLight, moonLight, float(g->mTransX), float(g->mTransY), gDynamicWeather.blackout);
+ 						for (int itemIndex = 0; itemIndex < aRenderItemCount; ++itemIndex) {
+ 							const RenderItem& item = aRenderList[itemIndex];
+ 							if (item.mRenderObjectType != RenderObjectType::RENDER_ITEM_PLANT ||
+--- a/src/SexyAppFramework/graphics/GLInterface.cpp
++++ b/src/SexyAppFramework/graphics/GLInterface.cpp
+@@ -88,7 +88,7 @@
+ static bool gSunlightAttempted = false;
+ static GLuint gVbo;
+ static GLint gUfViewProjMtx, gUfTexture, gUfUseTexture, gUfUvBounds, gUfClampUvEnabled, gUfMixedBlend, gUfProjectedShadow;
+-static GLint gUfPlantWeather, gUfPlantEffect, gUfPlantLight, gUfPlantClock;
++static GLint gUfPlantWeather, gUfPlantEffect, gUfPlantLight, gUfPlantClock, gUfPlantBlackout;
+ 
+ struct GfxDrawState
+ {
+@@ -294,6 +294,7 @@
+ 	uniform vec4 u_plantEffect;  // enabled, flash, strike seed, baseNight
+ 	uniform vec4 u_plantLight;   // day strength, moon strength, X/Y offset
+ 	uniform vec2 u_plantClock;   // weather, sunlight
++	uniform float u_plantBlackout;
+ float ray(float angle, float center, float width) {
+     float d = (angle - center) / width;
+     return exp(-d * d);
+@@ -383,14 +384,24 @@
+ 			float celestial=clamp((crescent*0.78+stars*0.65)*u_plantLight.y,0.0,0.8);
+ 			premul += vec3(0.78,0.86,1.0)*celestial*(1.0-a); a += celestial*(1.0-a);
+ 		}
++		float blackStreak=0.0;
+ 		if (rain > 0.001) {
+ 			float nearRain=rainLayer(uv,t,vec2(42.0,13.0),3.5,28.0,0.12);
+ 			float farRain=rainLayer(uv+vec2(0.031,0.013),t,vec2(29.0,10.0),5.25,42.0,0.08);
+ 			float windRain=rainLayer(uv+vec2(0.075,0.03),t,vec2(57.0,15.0),7.0,56.0,0.20);
+ 			float streak=clamp(nearRain*0.66+farRain*0.39+windRain*(0.20+0.30*storm)+rainSplash(uv,t)*0.50,0.0,0.85)*rain;
++			blackStreak=streak;
+ 			vec3 water=mix(vec3(0.72,0.78,0.82),vec3(0.47,0.63,0.78),night);
+ 			premul += water*streak*(1.0-a); a += streak*(1.0-a);
+ 		}
++		float black=clamp(u_plantBlackout,0.0,1.0);
++		float pulse=clamp(u_plantEffect.y,0.0,1.0);
++		float cover=black*(1.0-pulse)*0.995;
++		premul*=1.0-cover; a+=cover*(1.0-a);
++		float reveal=black*pulse;
++		premul*=1.0-reveal; a*=1.0-reveal;
++		float faintRain=black*(1.0-pulse)*blackStreak*0.15;
++		premul=mix(premul,vec3(0.25,0.35,0.45)*a,faintRain);
+ 		if (u_plantEffect.y > 0.0) {
+ 			float bolt=lightningBolt(uv,u_plantEffect.z);
+ 			float flash=clamp(u_plantEffect.y*(0.18+bolt*0.65),0.0,0.83);
+@@ -1369,9 +1380,10 @@
+ }
+ 
+ void GLInterface::BeginWeatherPlantTint(float night, float rain, float storm, float cloud, float flash,
+-    float seed, float baseNight, float dayLight, float moonLight, float offsetX, float offsetY)
++    float seed, float baseNight, float dayLight, float moonLight, float offsetX, float offsetY, float blackout)
+ {
+     GfxFlush();
++    glUniform1f(gUfPlantBlackout, blackout);
+     glUniform4f(gUfPlantWeather, night, rain, storm, cloud);
+     glUniform4f(gUfPlantEffect, 1.0f, flash, seed, baseNight);
+     glUniform4f(gUfPlantLight, dayLight, moonLight, offsetX, offsetY);
+@@ -1383,7 +1395,7 @@
+     glUniform4f(gUfPlantEffect, 0.0f, 0.0f, 0.0f, 0.0f);
+ }
+ 
+-void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme, float theFlash, float theStrikeSeed, float theNight, float theRain, float theStorm, float theBaseNight, float theFog, float theClear, float theLightStrength, float theCloud)
++void GLInterface::DrawSunlightOverlay(float ox, float oy, int theTheme, float theFlash, float theStrikeSeed, float theNight, float theRain, float theStorm, float theBaseNight, float theFog, float theClear, float theLightStrength, float theCloud, float theBlackout)
+ {
+     if (!gSunlightAttempted) { gSunlightAttempted = true; gSunlightProgram = TryLoadSunlightShader(); }
+     if (!gSunlightProgram) return;
+@@ -1401,6 +1413,7 @@
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicNight"), theNight);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicRain"), theRain);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicStorm"), theStorm);
++    glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicBlackout"), theBlackout);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicBaseNight"), theBaseNight);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicFog"), theFog);
+     glUniform1f(glGetUniformLocation(gSunlightProgram, "u_dynamicClear"), theClear);
+@@ -1513,6 +1526,7 @@
+ 	gUfClampUvEnabled = glGetUniformLocation(gProgram, "u_clampUvEnabled");
+ 	gUfMixedBlend  = glGetUniformLocation(gProgram, "u_mixedBlend");
+ 	gUfProjectedShadow = glGetUniformLocation(gProgram, "u_projectedShadow");
++	gUfPlantBlackout = glGetUniformLocation(gProgram, "u_plantBlackout");
+ 	gUfPlantWeather = glGetUniformLocation(gProgram, "u_plantWeather");
+ 	gUfPlantEffect = glGetUniformLocation(gProgram, "u_plantEffect");
+ 	gUfPlantLight = glGetUniformLocation(gProgram, "u_plantLight");
+--- a/src/SexyAppFramework/graphics/GLInterface.h
++++ b/src/SexyAppFramework/graphics/GLInterface.h
+@@ -213,11 +213,11 @@
+ 	typedef std::list<SexyMatrix3> TransformStack;
+ 	TransformStack mTransformStack;
+ 
+-	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0, float theFlash = 0.0f, float theStrikeSeed = 0.0f, float theNight = 0.0f, float theRain = 0.0f, float theStorm = 0.0f, float theBaseNight = 0.0f, float theFog = 0.0f, float theClear = 0.0f, float theLightStrength = 1.0f, float theCloud = 0.0f);
++	void DrawSunlightOverlay(float theOffsetX, float theOffsetY, int theTheme = 0, float theFlash = 0.0f, float theStrikeSeed = 0.0f, float theNight = 0.0f, float theRain = 0.0f, float theStorm = 0.0f, float theBaseNight = 0.0f, float theFog = 0.0f, float theClear = 0.0f, float theLightStrength = 1.0f, float theCloud = 0.0f, float theBlackout = 0.0f);
+ 	void BeginProjectedShadow(float theGroundY, float theOpacity = 0.25f);
+ 	void EndProjectedShadow();
+ 	void BeginWeatherPlantTint(float night, float rain, float storm, float cloud, float flash,
+-	    float seed, float baseNight, float dayLight, float moonLight, float offsetX, float offsetY);
++	    float seed, float baseNight, float dayLight, float moonLight, float offsetX, float offsetY, float blackout);
+ 	void EndWeatherPlantTint();
+ 
+ 	void					SetDrawMode(int theDrawMode);
+--- a/src/SexyAppFramework/graphics/SunlightShader.h
++++ b/src/SexyAppFramework/graphics/SunlightShader.h
+@@ -21,6 +21,7 @@
+ uniform float u_dynamicNight;
+ uniform float u_dynamicRain;
+ uniform float u_dynamicStorm;
++uniform float u_dynamicBlackout;
+ uniform float u_dynamicBaseNight;
+ uniform float u_dynamicFog;
+ uniform float u_dynamicClear;
+@@ -126,17 +127,31 @@
+             premul += vec3(0.78, 0.86, 1.0) * celestial * (1.0 - a);
+             a += celestial * (1.0 - a);
+         }
++        float blackStreak = 0.0;
+         if (rain > 0.001) {
+             float nearRain = rainLayer(uv, t, vec2(42.0, 13.0), 3.5, 28.0, 0.12);
+             float farRain = rainLayer(uv + vec2(0.031, 0.013), t, vec2(29.0, 10.0), 5.25, 42.0, 0.08);
+             float windRain = rainLayer(uv + vec2(0.075, 0.03), t, vec2(57.0, 15.0), 7.0, 56.0, 0.20);
+             float streak = clamp(nearRain * 0.66 + farRain * 0.39 + windRain * (0.20 + 0.30 * storm) +
+                                  rainSplash(uv, t) * 0.50, 0.0, 0.85) * rain;
++            blackStreak = streak;
+             vec3 water = mix(vec3(0.72, 0.78, 0.82), vec3(0.47, 0.63, 0.78), night);
+             premul += water * streak * (1.0 - a); a += streak * (1.0 - a);
+         }
+         // Classic fog sprites are rendered separately by Board, with
+         // Plantern/Torchwood revealing cells; no full-screen white wash.
++        // Blackout storm hides the scene between strikes. During a flash,
++        // progressively remove the storm tint so the whole board is visible.
++        float black = clamp(u_dynamicBlackout, 0.0, 1.0);
++        float pulse = clamp(u_weatherFlash, 0.0, 1.0);
++        float cover = black * (1.0 - pulse) * 0.995;
++        premul *= 1.0 - cover;
++        a += cover * (1.0 - a);
++        float reveal = black * pulse;
++        premul *= 1.0 - reveal;
++        a *= 1.0 - reveal;
++        float faintRain = black * (1.0-pulse) * blackStreak * 0.15;
++        premul = mix(premul, vec3(0.25,0.35,0.45) * a, faintRain);
+         if (u_weatherFlash > 0.0) {
+             float bolt = lightningBolt(uv, u_weatherSeed);
+             float flash = clamp(u_weatherFlash * (0.18 + bolt * 0.65), 0.0, 0.83);

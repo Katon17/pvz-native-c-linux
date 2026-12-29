@@ -1,0 +1,127 @@
+--- a/src/Lawn/DynamicWeatherState.h
++++ b/src/Lawn/DynamicWeatherState.h
+@@ -24,9 +24,16 @@
+         if(paused) return false;
+         if(++phaseTicks>=6000) {
+             phaseTicks=0; const Phase previousPhase=phase;
+-            unsigned pick=Next()%(PHASE_COUNT-1);
+-            if(pick>=unsigned(phase)) ++pick;
+-            phase=Phase(pick);
++            // When eligible, select blackout at 5%; otherwise choose uniformly
++            // from the five ordinary phases, never repeating the last phase.
++            if (previousPhase!=BLACKOUT_STORM && Next()%100u<5u) {
++                phase=BLACKOUT_STORM;
++            } else {
++                const unsigned count=previousPhase==BLACKOUT_STORM ? 5u : 4u;
++                unsigned pick=Next()%count;
++                if (previousPhase!=BLACKOUT_STORM && pick>=unsigned(previousPhase)) ++pick;
++                phase=Phase(pick);
++            }
+             fogWanted=fogUnlocked && previousPhase!=DAY && (phase!=DAY || nativeStorm) && (Next()%100u)<10u;
+         }
+         if(!fogUnlocked || (phase==DAY && !nativeStorm)) fogWanted=false;
+--- a/src/Lawn/Board.cpp
++++ b/src/Lawn/Board.cpp
+@@ -6684,22 +6684,33 @@
+ 					// their overlap with the bank, in the original sorted order;
+ 					// do not redraw their bodies or change hit testing / grid positions.
+ 					if (mSeedBank && mSeedBank->mVisible && mSeedBank->mWidth > 0 && mSeedBank->mHeight > 0) {
+-						// Reapply the same weather + approved light only to these plant
++						// Reapply the same weather + approved light only to these plant/zombie
+ 						// fragments, not to the cards behind them.
+ 						mApp->mGLInterface->BeginWeatherPlantTint(gDynamicWeather.Night(), gDynamicWeather.rain,
+ 						    gDynamicWeather.storm, gDynamicWeather.cloud, gDynamicWeather.lightning.Flash(),
+ 						    float(gDynamicWeather.lightning.strikeNumber % 7),
+ 						    StageIsNight() && mBackground != BACKGROUND_2_NIGHT && mBackground != BACKGROUND_4_FOG ? 1.0f : 0.0f,
+-						    dayLight, moonLight, float(g->mTransX), float(g->mTransY), gDynamicWeather.blackout);
++						    dayLight, moonLight, float(g->mTransX), float(g->mTransY), gDynamicWeather.blackout,
++						    float(g->mTransX+mSeedBank->mX), float(g->mTransY+mSeedBank->mY),
++						    float(mSeedBank->mWidth), float(mSeedBank->mHeight));
+ 						for (int itemIndex = 0; itemIndex < aRenderItemCount; ++itemIndex) {
+ 							const RenderItem& item = aRenderList[itemIndex];
+-							if (item.mRenderObjectType != RenderObjectType::RENDER_ITEM_PLANT ||
+-							    !item.mPlant || item.mPlant->mRow != 0) continue;
+ 							Graphics clipped(*g);
+ 							clipped.ClipRect(mSeedBank->mX, mSeedBank->mY, mSeedBank->mWidth, mSeedBank->mHeight);
+-							if (item.mPlant->BeginDraw(&clipped)) {
+-								item.mPlant->Draw(&clipped);
+-								item.mPlant->EndDraw(&clipped);
++							if (item.mRenderObjectType == RenderObjectType::RENDER_ITEM_PLANT &&
++							    item.mPlant && item.mPlant->mRow == 0) {
++								if (item.mPlant->BeginDraw(&clipped)) {
++									item.mPlant->Draw(&clipped);
++									item.mPlant->EndDraw(&clipped);
++								}
++							} else if (item.mRenderObjectType == RenderObjectType::RENDER_ITEM_ZOMBIE && item.mZombie) {
++								// Any row can contain tall or jumping zombies. Draw from the
++								// same sorted list, clipped in the shader even if an animation
++								// internally resets Graphics clipping.
++								if (item.mZombie->BeginDraw(&clipped)) {
++									item.mZombie->Draw(&clipped);
++									item.mZombie->EndDraw(&clipped);
++								}
+ 							}
+ 						}
+ 						mApp->mGLInterface->EndWeatherPlantTint();
+--- a/src/SexyAppFramework/graphics/GLInterface.cpp
++++ b/src/SexyAppFramework/graphics/GLInterface.cpp
+@@ -88,7 +88,7 @@
+ static bool gSunlightAttempted = false;
+ static GLuint gVbo;
+ static GLint gUfViewProjMtx, gUfTexture, gUfUseTexture, gUfUvBounds, gUfClampUvEnabled, gUfMixedBlend, gUfProjectedShadow;
+-static GLint gUfPlantWeather, gUfPlantEffect, gUfPlantLight, gUfPlantClock, gUfPlantBlackout;
++static GLint gUfPlantWeather, gUfPlantEffect, gUfPlantLight, gUfPlantClock, gUfPlantBlackout, gUfRedrawClip;
+ 
+ struct GfxDrawState
+ {
+@@ -295,6 +295,7 @@
+ 	uniform vec4 u_plantLight;   // day strength, moon strength, X/Y offset
+ 	uniform vec2 u_plantClock;   // weather, sunlight
+ 	uniform float u_plantBlackout;
++	uniform vec4 u_redrawClip; // left, top, right, bottom in scene pixels
+ float ray(float angle, float center, float width) {
+     float d = (angle - center) / width;
+     return exp(-d * d);
+@@ -424,6 +425,11 @@
+ 		return clamp(shaded,0.0,1.0);
+ 	}
+ 	void main() {
++		// Zombie reanimations may reset or ignore Graphics clipping internally.
++		// Enforce the seed-bank rectangle for the entire scoped redraw.
++		if (u_plantEffect.x > 0.5 && (v_scenePosition.x < u_redrawClip.x ||
++		    v_scenePosition.y < u_redrawClip.y || v_scenePosition.x >= u_redrawClip.z ||
++		    v_scenePosition.y >= u_redrawClip.w)) discard;
+ 		vec4 fragColor = v_color;
+ 		if (u_useTexture != 0) {
+ 			vec2 uv = (u_clampUvEnabled != 0) ? clamp(v_uv, u_uvBounds.xy, u_uvBounds.zw) : v_uv;
+@@ -1380,9 +1386,10 @@
+ }
+ 
+ void GLInterface::BeginWeatherPlantTint(float night, float rain, float storm, float cloud, float flash,
+-    float seed, float baseNight, float dayLight, float moonLight, float offsetX, float offsetY, float blackout)
++    float seed, float baseNight, float dayLight, float moonLight, float offsetX, float offsetY, float blackout, float clipX, float clipY, float clipW, float clipH)
+ {
+     GfxFlush();
++    glUniform4f(gUfRedrawClip, clipX, clipY, clipX+clipW, clipY+clipH);
+     glUniform1f(gUfPlantBlackout, blackout);
+     glUniform4f(gUfPlantWeather, night, rain, storm, cloud);
+     glUniform4f(gUfPlantEffect, 1.0f, flash, seed, baseNight);
+@@ -1526,6 +1533,7 @@
+ 	gUfClampUvEnabled = glGetUniformLocation(gProgram, "u_clampUvEnabled");
+ 	gUfMixedBlend  = glGetUniformLocation(gProgram, "u_mixedBlend");
+ 	gUfProjectedShadow = glGetUniformLocation(gProgram, "u_projectedShadow");
++	gUfRedrawClip = glGetUniformLocation(gProgram, "u_redrawClip");
+ 	gUfPlantBlackout = glGetUniformLocation(gProgram, "u_plantBlackout");
+ 	gUfPlantWeather = glGetUniformLocation(gProgram, "u_plantWeather");
+ 	gUfPlantEffect = glGetUniformLocation(gProgram, "u_plantEffect");
+--- a/src/SexyAppFramework/graphics/GLInterface.h
++++ b/src/SexyAppFramework/graphics/GLInterface.h
+@@ -217,7 +217,7 @@
+ 	void BeginProjectedShadow(float theGroundY, float theOpacity = 0.25f);
+ 	void EndProjectedShadow();
+ 	void BeginWeatherPlantTint(float night, float rain, float storm, float cloud, float flash,
+-	    float seed, float baseNight, float dayLight, float moonLight, float offsetX, float offsetY, float blackout);
++	    float seed, float baseNight, float dayLight, float moonLight, float offsetX, float offsetY, float blackout, float clipX, float clipY, float clipW, float clipH);
+ 	void EndWeatherPlantTint();
+ 
+ 	void					SetDrawMode(int theDrawMode);
